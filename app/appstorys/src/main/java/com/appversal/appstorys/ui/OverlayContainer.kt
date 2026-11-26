@@ -17,7 +17,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -61,7 +64,13 @@ object OverlayContainer {
      * @param coordinates The `LayoutCoordinates` of the target.
      */
     fun addConstraint(id: String, coordinates: LayoutCoordinates) {
+        // boundsInRoot() is clipped to the scroll viewport, so anything smaller than the
+        // laid-out size is partly (or fully) off screen. Drop the constraint until it is 100% visible.
         val bounds = coordinates.boundsInRoot()
+        if (bounds.width < coordinates.size.width - 1f || bounds.height < coordinates.size.height - 1f) {
+            constraints.remove(id)
+            return
+        }
         Log.e(
             "TooltipDebug",
             "[Compose] [OverlayContainer] Storing constraint for '$id': boundsInRoot=$bounds w=${coordinates.size.width} h=${coordinates.size.height}"
@@ -198,7 +207,8 @@ object OverlayContainer {
 
                 visibleTooltips.forEach { tooltip ->
                     val coordinates by rememberUpdatedState(constraints[tooltip.target])
-                    if (coordinates != null) {
+                    val settled = rememberSettled(coordinates)
+                    if (coordinates != null && settled) {
                         // Renders the tooltip popup.
                         Popup(
                             popupPositionProvider = object : PopupPositionProvider {
@@ -267,7 +277,8 @@ object OverlayContainer {
 
         visibleTooltips.forEach { tooltip ->
             val coordinates by rememberUpdatedState(constraints[tooltip.target])
-            if (coordinates != null) {
+            val settled = rememberSettled(coordinates)
+            if (coordinates != null && settled) {
                 val coords = coordinates!!
 
                 // KEY FIX: swap boundsInRoot → boundsInWindow.
@@ -329,6 +340,24 @@ object OverlayContainer {
             }
         }
     }
+
+    /**
+     * True once the target's bounds have stopped changing for [SETTLE_MS]. Stops the tooltip
+     * from popping up on an element that is still scrolling/flinging (and then drifting off it).
+     */
+    @Composable
+    private fun rememberSettled(coordinates: AppStorysCoordinates?): Boolean {
+        val bounds = coordinates?.boundsInRoot?.invoke()
+        var settled by remember { mutableStateOf(false) }
+        LaunchedEffect(bounds) {
+            settled = false
+            delay(SETTLE_MS)
+            settled = true
+        }
+        return settled
+    }
+
+    private const val SETTLE_MS = 250L
 
     /**
      * Converts `LayoutCoordinates` to `AppStorysCoordinates`.

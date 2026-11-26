@@ -114,7 +114,9 @@ internal fun TooltipContent(
         rect
     }
 
-    val targetBounds = remember {
+    // Keyed on coordinates: the target can move (scroll) after first composition,
+    // and the bubble/arrow must follow the highlight instead of staying at the first position.
+    val targetBounds = remember(coordinates) {
         coordinates.boundsInRoot()
     }
     val spaceBelow = visibleBounds.bottom - targetBounds.bottom

@@ -62,14 +62,18 @@ internal fun ViewGroup.placeholderContent(
 
 internal fun View.onLayoutChanges(callback: () -> Unit) {
     val listener = ViewTreeObserver.OnGlobalLayoutListener { callback() }
+    // Scrolling doesn't trigger a layout pass, so listen for it too.
+    val scrollListener = ViewTreeObserver.OnScrollChangedListener { callback() }
 
     viewTreeObserver.addOnGlobalLayoutListener(listener)
+    viewTreeObserver.addOnScrollChangedListener(scrollListener)
 
     addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View) {}
 
         override fun onViewDetachedFromWindow(v: View) {
             viewTreeObserver.removeOnGlobalLayoutListener(listener)
+            viewTreeObserver.removeOnScrollChangedListener(scrollListener)
             removeOnAttachStateChangeListener(this)
         }
     })
