@@ -319,7 +319,7 @@ fun HomeScreen(
     LaunchedEffect(Unit) {
 //        val screenName = "Home Screen Kotlin"
 //        val screenName = "Home Screen Flutter"
-        val screenName = "Home Screen Kotlin"
+        val screenName = "Home Screen Kotlin Three"
         val positions = listOf("widget_one", "widget_two")
         campaignManager.getScreenCampaigns(
             screenName,
@@ -410,6 +410,7 @@ fun HomeScreen(
                     Button(
                         onClick = {
                             showBottomSheet = true
+//                            campaignManager.trackEvents(event = "SBS")
 //                            campaignManager.handleBackPress {
 //                                showBottomSheet = true
 //                                campaignManager.trackEvents(
@@ -630,7 +631,8 @@ fun HomeScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .appstorys("SP2"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
