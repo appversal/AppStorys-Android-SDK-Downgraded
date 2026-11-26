@@ -406,15 +406,13 @@ private fun ImageElement(
 
 @Composable
 private fun BodyElement(element: BottomSheetElement) {
-    val paddingLeft = element.marginLeft?.dp ?: 0.dp
-    val paddingRight = element.marginRight?.dp ?: 0.dp
-    val paddingTop = element.marginTop?.dp ?: 0.dp
-    val paddingBottom = element.marginBottom?.dp ?: 0.dp
-
-    // Add default padding if all margins are 0 to make text visible
-    val hasZeroMargins =
-        paddingLeft == 0.dp && paddingRight == 0.dp && paddingTop == 0.dp && paddingBottom == 0.dp
-    val defaultPadding = if (hasZeroMargins) 12.dp else 0.dp
+    // The dashboard only has a margin for the text body (marginTop/Left/Right/Bottom), no
+    // padding. It used to add a hidden 12dp on every side whenever all four were 0, so a
+    // margin of 0 could never be 0.
+    val marginLeft = element.marginLeft?.dp ?: 0.dp
+    val marginRight = element.marginRight?.dp ?: 0.dp
+    val marginTop = element.marginTop?.dp ?: 0.dp
+    val marginBottom = element.marginBottom?.dp ?: 0.dp
 
     val alignment = when (element.alignment) {
         "left" -> Alignment.Start
@@ -438,10 +436,10 @@ private fun BodyElement(element: BottomSheetElement) {
                 }
             )
             .padding(
-                start = paddingLeft + defaultPadding,
-                end = paddingRight + defaultPadding,
-                top = paddingTop + defaultPadding,
-                bottom = paddingBottom + defaultPadding
+                start = marginLeft,
+                end = marginRight,
+                top = marginTop,
+                bottom = marginBottom
             ),
         horizontalAlignment = alignment,
         content = {

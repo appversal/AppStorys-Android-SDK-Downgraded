@@ -279,7 +279,9 @@ fun CashBackInfoView(
                             color = offerTitleColor,
                             fontSize = titleFontSize,
                             fontFamily = offerTitleFontFamily,
-                            fontDecoration = offerTitleFontDecoration.ifEmpty { listOf("bold") },
+                            // Straight from Studio. An empty list means "no decoration"; it
+                            // used to be turned into bold, so a title could never be non-bold.
+                            fontDecoration = offerTitleFontDecoration,
                             textAlign = offerTitleTextAlign,
                             margin = CommonMargins(
                                 top = offerTitleMarginTop.value.toInt(),

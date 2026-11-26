@@ -3341,7 +3341,11 @@ object AppStorys {
 
     private fun openUrl(url: String) {
         try {
-            val intent = Intent(Intent.ACTION_VIEW, url.toUri())
+            // Patterns.WEB_URL also accepts a bare "www.example.com"; without a scheme no app
+            // can handle the VIEW intent (ActivityNotFoundException), so default to https,
+            // like the Flutter SDK's isWebLink.
+            val target = url.trim().let { if (it.contains("://")) it else "https://$it" }
+            val intent = Intent(Intent.ACTION_VIEW, target.toUri())
             intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
             context.startActivity(intent)
         } catch (e: Exception) {
