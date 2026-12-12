@@ -17,9 +17,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil.request.ImageRequest
 import com.appversal.appstorys.R
 
 /**
@@ -54,7 +56,9 @@ internal fun SoundToggleButton(
 ) {
     // Select the appropriate config based on current state
     val activeConfig = if (isMuted) muteConfig else unmuteConfig
+    val context = LocalContext.current
     val buttonSize = activeConfig.size
+    val hasImage = !activeConfig.imageUrl.isNullOrBlank()
 
     val borderWidth = remember(buttonSize) {
         (buttonSize * 0.05f)//.coerceIn(0.5.dp, 2.dp)
@@ -71,10 +75,11 @@ internal fun SoundToggleButton(
                 start = activeConfig.marginStart
             )
             .size(buttonSize)
-            .clip(CircleShape)
-            .background(activeConfig.fillColor)
+            .then(if (!hasImage) Modifier.clip(CircleShape) else Modifier)
+            // An uploaded icon is drawn as is: no fill, border or rounding around it.
+            .background(if (hasImage) Color.Transparent else activeConfig.fillColor)
             .then(
-                if (activeConfig.strokeColor != Color.Transparent) {
+                if (!hasImage && activeConfig.strokeColor != Color.Transparent) {
                     Modifier.border(borderWidth, activeConfig.strokeColor, CircleShape)
                 } else {
                     Modifier
@@ -83,14 +88,19 @@ internal fun SoundToggleButton(
             .clickable { onToggle() },
         contentAlignment = Alignment.Center
     ) {
-        if (!activeConfig.imageUrl.isNullOrBlank()) {
+        if (hasImage) {
+            val imageRequest = remember(activeConfig.imageUrl) {
+                ImageRequest.Builder(context)
+                    .data(activeConfig.imageUrl)
+                    .crossfade(true)
+                    .build()
+            }
+
             AsyncImage(
-                model = activeConfig.imageUrl,
+                model = imageRequest,
                 contentDescription = if (isMuted) "Mute" else "Unmute",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
             )
         } else {
             Icon(
