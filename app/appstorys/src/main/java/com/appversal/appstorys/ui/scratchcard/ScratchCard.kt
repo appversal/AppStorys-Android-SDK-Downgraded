@@ -32,6 +32,7 @@ import com.appversal.appstorys.api.TextStyling
 import com.appversal.appstorys.ui.common_components.CommonText
 import com.appversal.appstorys.ui.common_components.CrossButton
 import com.appversal.appstorys.ui.common_components.CrossButtonConfig
+import com.appversal.appstorys.ui.common_components.InPageBottomSheet
 import com.appversal.appstorys.ui.common_components.createCrossButtonConfig
 import com.appversal.appstorys.ui.spinwheel.ConfettiEffect
 import kotlinx.serialization.json.JsonNull
@@ -405,12 +406,17 @@ fun CardScratch(
 
             // Terms and conditions bottom sheet
             if (showTerms) {
-                ModalBottomSheet(
-                    modifier = Modifier.statusBarsPadding(),
+                // In the host window like the card itself, so a modal or spin wheel that opens
+                // while it is up still covers it (a ModalBottomSheet window would land on top).
+                InPageBottomSheet(
+                    modifier = Modifier
+                        .statusBarsPadding()
+                        .background(
+                            Color.White,
+                            RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+                        ),
                     onDismissRequest = { showTerms = false },
-                    containerColor = Color.White,
-                    shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-                    dragHandle = null,
+                    scrimColor = Color.Black.copy(alpha = 0.32f), // material3's default scrim
                 ) {
                     TermsAndConditionsView(
                         onDismiss = { showTerms = false },

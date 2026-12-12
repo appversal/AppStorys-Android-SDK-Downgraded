@@ -387,7 +387,10 @@ fun CashBackInfoView(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
+                            // weight(fill = false): a long code wraps instead of
+                            // squeezing the copy icon to zero width.
                             CommonText(
+                                modifier = Modifier.weight(1f, fill = false),
                                 text = couponCode,
                                 letterSpacing = 0.2.toFloat(),
                                 styling = TextStyling(
