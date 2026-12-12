@@ -56,6 +56,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -2157,6 +2158,7 @@ object AppStorys {
     @Composable
     private fun WidgetSlotProbe(position: String) {
         val context = LocalContext.current
+        val view = LocalView.current
         val screenSize = remember(context) { ViewTreeAnalyzer.getScreenSize(context) }
         Spacer(
             modifier = Modifier
@@ -2165,7 +2167,8 @@ object AppStorys {
                     widgetSlotFrames[position] = WidgetSlotFrame(
                         y = coordinates.positionInWindow().y.roundToInt(),
                         screenWidth = screenSize.first,
-                        screenHeight = screenSize.second
+                        screenHeight = screenSize.second,
+                        nav_bar_height = ViewTreeAnalyzer.getNavBarHeight(view)
                     )
                 }
         )

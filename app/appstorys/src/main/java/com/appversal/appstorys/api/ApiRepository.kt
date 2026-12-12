@@ -840,7 +840,7 @@ internal class ApiRepository(
                         screenName = screenNamePart,
                         children = childrenPart,
                         screenshot = screenshotPart
-                    )
+                    ).also { if (!it.isSuccessful) throw HttpException(it) }
                 }
 
                 when (result) {
