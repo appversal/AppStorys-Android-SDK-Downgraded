@@ -20,6 +20,7 @@ import com.example.carousal.deeplink.PayTab
 import com.example.carousal.deeplink.ProductScreen
 import com.example.carousal.deeplink.ProfileScreen
 import com.example.carousal.deeplink.Routes
+import com.example.carousal.deeplink.TestGuideScreen
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -197,9 +198,11 @@ fun MyApp() {
                     HomeScreen(
                         innerPadding,
                         isPresented = isPresented,
-                        onIsPresentedChange = { isPresented = it }
+                        onIsPresentedChange = { isPresented = it },
+                        onOpenGuide = { navController.navigate(Routes.GUIDE) { launchSingleTop = true } }
                     )
                 }
+                composable(Routes.GUIDE) { TestGuideScreen(innerPadding) }
                 composable(
                     Routes.PAY,
                     arguments = listOf(navArgument("tab") { defaultValue = PayTab.CASHBOOK.slug })
@@ -300,7 +303,8 @@ fun CopyUserIdText() {
 fun HomeScreen(
     padding: PaddingValues,
     isPresented: Boolean,
-    onIsPresentedChange: (Boolean) -> Unit
+    onIsPresentedChange: (Boolean) -> Unit,
+    onOpenGuide: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val campaignManager = App.appStorys
@@ -316,10 +320,10 @@ fun HomeScreen(
     var eventInput2 by remember { mutableStateOf("") }
     var eventInput3 by remember { mutableStateOf("") }
 
+    val homeScreenName = remember { context.qaScreenName() } // picked via ScreenNamePicker, applies on next launch
+
     LaunchedEffect(Unit) {
-//        val screenName = "Home Screen Kotlin"
-//        val screenName = "Home Screen Flutter"
-        val screenName = "Home Screen Kotlin Three"
+        val screenName = homeScreenName
         val positions = listOf("widget_one", "widget_two")
         campaignManager.getScreenCampaigns(
             screenName,
@@ -345,6 +349,15 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             item {
+                Button(
+                    onClick = onOpenGuide,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) { Text("Test Guide") }
+
+                ScreenNamePicker()
+
                 Image(
                     painter = painterResource(id = R.drawable.home_one),
                     contentDescription = "App Logo",
@@ -430,7 +443,7 @@ fun HomeScreen(
                     // The sheet is its own AppStorys screen; hand Home back its campaigns on close.
                     val closeSheet = {
                         showBottomSheet = false
-                        campaignManager.getScreenCampaigns("Home Screen Kotlin", listOf("widget_one"))
+                        campaignManager.getScreenCampaigns(homeScreenName, listOf("widget_one"))
                     }
                     LaunchedEffect(Unit) {
                         delay(1000) // let the sheet finish sliding up so tagged positions are final
@@ -529,9 +542,9 @@ fun HomeScreen(
                                 )
                             )
                         },
-                        modifier = Modifier.appstorys("toolbar_click_container")
+                        modifier = Modifier.appstorys("click_event")
                     ) {
-                        Text("Login Event")
+                        Text("Click Event")
                     }
                 }
 

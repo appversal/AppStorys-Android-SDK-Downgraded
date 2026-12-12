@@ -43,7 +43,7 @@ class App : Application() {
             apiKey = "apstr_live_b964e32da54974c5_JfnGow2Z9mTWhl2zdJkIN0D_4VlAezKQnpLTQ2fQRJM",
 //            appId = "f69bdccf-b20f-4938-b39e-7075d76db791",  // dev test
 //            accountId = "12a9eac5-94ee-4735-9aa6-b8a94cb8fbbb",  // dev test
-            userId = "1791444257407_Mozilla_5_0",
+            userId = "8b3fff34-41ee-431b-9143-8b4435c7e373",
 //            userId = "anirudhsuserid",
 //            userId = "001e756sdf27948b",
             navigateToScreen = { route, params -> openLink(route, source = "sdk", params = params) }

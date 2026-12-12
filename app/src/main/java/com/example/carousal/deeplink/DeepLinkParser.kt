@@ -20,6 +20,7 @@ object Routes {
     const val OFFERS = "offers?code={code}"
     const val PROFILE = "profile"
     const val LOGIN = "login?next={next}"
+    const val GUIDE = "guide"   // demo-only test guide, not a link target
 }
 
 /** Every screen a link can open. [route] is the filled-in NavHost route that shows it. */
