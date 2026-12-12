@@ -149,6 +149,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -572,6 +574,12 @@ object AppStorys {
                     _showCsat.update { false }
                     _showModal.update { true }
                     tooltipViewed.update { emptyList() }
+                    // A step left set (on screen, under the bottom sheet, or waiting for its target)
+                    // made the queue wait forever on return, and viewedTooltips stopped every later
+                    // visit's "viewed". A new screen starts the tour and its events fresh, like Flutter.
+                    tooltipTargetView.emit(null)
+                    showcaseVisible.emit(false)
+                    viewedTooltips.update { emptySet() }
                     delay(100)
                 }
 
@@ -597,6 +605,17 @@ object AppStorys {
                 ensureActive()
 
                 campaignsList?.let { list ->
+                    // Like Flutter's processTooltips: a re-track of this screen replays a FINISHED
+                    // tour (backend frequency decides whether it is in the list); a running one
+                    // keeps going. A new screen already cleared tooltipViewed above.
+                    val tourTargets = list.firstOrNull { it.campaignType == "TTP" }
+                        ?.let { (it.details as? TooltipsDetails)?.tooltips?.mapNotNull { t -> t.target } }
+                        .orEmpty()
+                    if (tourTargets.isNotEmpty() && tooltipTargetView.value == null &&
+                        tooltipViewed.value.containsAll(tourTargets)
+                    ) {
+                        tooltipViewed.update { emptyList() }
+                    }
                     campaigns.emit(list.sortedBy { it.priority })
                     prefetchScratchCardCovers(list)
                 }
@@ -1686,8 +1705,11 @@ object AppStorys {
         coroutineScope.launch {
             combine(
                 campaigns,
-                viewsCoordinates
-            ) { campaignList, coordinates -> campaignList to coordinates }.collectLatest { (campaignList, coordinates) ->
+                viewsCoordinates,
+                // Re-runs the queue when a finished tour is reset: a refetch returning the
+                // same list does not re-emit `campaigns`.
+                tooltipViewed.map { it.isEmpty() }.distinctUntilChanged()
+            ) { campaignList, coordinates, _ -> campaignList to coordinates }.collectLatest { (campaignList, coordinates) ->
                 val campaign =
                     campaignList.firstOrNull { it.campaignType == "TTP" && it.details is TooltipsDetails }
                 val tooltipsDetails = campaign?.details as? TooltipsDetails
@@ -1698,6 +1720,10 @@ object AppStorys {
                             while (tooltipTargetView.value != null) {
                                 delay(500L)
                             }
+                            // combine can hand us the old list after the screen has already changed
+                            // (the reset clears tooltipViewed right after emptying `campaigns`): a step
+                            // emitted then showed on the way out and sent an orphan "viewed".
+                            if (campaigns.value.none { it.id == campaign?.id }) return@collectLatest
                             tooltipTargetView.emit(tooltip)
                             showcaseVisible.emit(true)
                             tooltipViewed.update {
@@ -3155,9 +3181,13 @@ object AppStorys {
     internal fun handleTooltipAction(tooltip: Tooltip, isClick: Boolean = false) {
         coroutineScope.launch {
             val campaign = campaigns.value.firstOrNull { campaign ->
-                campaign.campaignType == "TTP" && campaign.details is TooltipsDetails && campaign.details.tooltips?.any { it.id == tooltip.id } != null
-            } ?: campaigns.value.firstOrNull { campaign ->
-                campaign.campaignType == "TTP" && campaign.details is TooltipsDetails
+                campaign.campaignType == "TTP" && campaign.details is TooltipsDetails && campaign.details.tooltips?.any { it.id == tooltip.id } == true
+            }
+            // A step from a screen being left (its campaign is gone): no events, like Flutter's
+            // _isCampaignOnCurrentScreen. It used to send "viewed" with no campaign_id.
+            if (campaign == null) {
+                if (isClick) dismissTooltip()
+                return@launch
             }
 
             val tooltipId = tooltip.id ?: return@launch

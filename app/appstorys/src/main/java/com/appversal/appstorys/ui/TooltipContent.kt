@@ -68,7 +68,6 @@ import com.appversal.appstorys.AppStorys.handleTooltipAction
 import com.appversal.appstorys.api.TextStyling
 import com.appversal.appstorys.api.Tooltip
 import com.appversal.appstorys.ui.common_components.CommonText
-import com.appversal.appstorys.ui.xml.toDp
 import com.appversal.appstorys.utils.AppStorysCoordinates
 import com.appversal.appstorys.utils.isGifUrl
 import com.appversal.appstorys.utils.isLottieUrl
@@ -127,8 +126,9 @@ internal fun TooltipContent(
         (tooltip.styling?.appearance?.arrowStyle?.height ?: 8) * density
     val arrowWidthPx = (tooltip.styling?.appearance?.arrowStyle?.width ?: 8) * density
 
-    // Small gap between target element and arrow
-    val elementArrowGap = 5 * density
+    // Arrow starts outside the highlight: its padding (same 8dp default as the Showcase) plus a small gap
+    val highlightPaddingPx = (tooltip.styling?.appearance?.highlight?.padding ?: 8) * density
+    val elementArrowGap = highlightPaddingPx + 5 * density
 
     BoxWithConstraints(
         modifier = Modifier
@@ -225,7 +225,6 @@ internal fun TooltipContent(
                                 val spaceAbove = targetBounds.top - visibleBounds.top
                                 val arrowHeight =
                                     (tooltip.styling?.appearance?.arrowStyle?.height ?: 8) * density
-                                val elementArrowGap = 5 * density
 
                                 val showBelowDynamic =
                                     spaceBelow >= actualHeight + arrowHeight + elementArrowGap ||
@@ -260,10 +259,10 @@ private fun ImageContent(tooltip: Tooltip, modifier: Modifier = Modifier) {
     }
 
     val cornerRadius = RoundedCornerShape(
-        topStart = (tooltip.styling?.appearance?.cornerRadius?.topLeft ?: 0f).toDp(),
-        topEnd = (tooltip.styling?.appearance?.cornerRadius?.topRight ?: 0f).toDp(),
-        bottomStart = (tooltip.styling?.appearance?.cornerRadius?.bottomLeft ?: 0f).toDp(),
-        bottomEnd = (tooltip.styling?.appearance?.cornerRadius?.bottomRight ?: 0f).toDp(),
+        topStart = (tooltip.styling?.appearance?.cornerRadius?.topLeft ?: 0).dp,
+        topEnd = (tooltip.styling?.appearance?.cornerRadius?.topRight ?: 0).dp,
+        bottomStart = (tooltip.styling?.appearance?.cornerRadius?.bottomLeft ?: 0).dp,
+        bottomEnd = (tooltip.styling?.appearance?.cornerRadius?.bottomRight ?: 0).dp,
     )
 
     // The caller already sized this Box to styling.appearance.imageDimensions,
@@ -361,10 +360,10 @@ private fun TextContent(tooltip: Tooltip, modifier: Modifier = Modifier) {
     }
 
     val cornerRadius = RoundedCornerShape(
-        topStart = (tooltip.styling?.appearance?.cornerRadius?.topLeft ?: 8f).toDp(),
-        topEnd = (tooltip.styling?.appearance?.cornerRadius?.topRight ?: 8f).toDp(),
-        bottomStart = (tooltip.styling?.appearance?.cornerRadius?.bottomLeft ?: 8f).toDp(),
-        bottomEnd = (tooltip.styling?.appearance?.cornerRadius?.bottomRight ?: 8f).toDp(),
+        topStart = (tooltip.styling?.appearance?.cornerRadius?.topLeft ?: 8).dp,
+        topEnd = (tooltip.styling?.appearance?.cornerRadius?.topRight ?: 8).dp,
+        bottomStart = (tooltip.styling?.appearance?.cornerRadius?.bottomLeft ?: 8).dp,
+        bottomEnd = (tooltip.styling?.appearance?.cornerRadius?.bottomRight ?: 8).dp,
     )
 
     // Get padding from appearance
@@ -394,10 +393,10 @@ private fun TextContent(tooltip: Tooltip, modifier: Modifier = Modifier) {
 
     // Use cta.cornerRadius instead of borderRadius
     val ctaCornerRadius = RoundedCornerShape(
-        topStart = (ctaStyling?.cornerRadius?.topLeft ?: 8f).toDp(),
-        topEnd = (ctaStyling?.cornerRadius?.topRight ?: 8f).toDp(),
-        bottomStart = (ctaStyling?.cornerRadius?.bottomLeft ?: 8f).toDp(),
-        bottomEnd = (ctaStyling?.cornerRadius?.bottomRight ?: 8f).toDp(),
+        topStart = (ctaStyling?.cornerRadius?.topLeft ?: 8).dp,
+        topEnd = (ctaStyling?.cornerRadius?.topRight ?: 8).dp,
+        bottomStart = (ctaStyling?.cornerRadius?.bottomLeft ?: 8).dp,
+        bottomEnd = (ctaStyling?.cornerRadius?.bottomRight ?: 8).dp,
     )
     val ctaMargin = ctaStyling?.margin
     val ctaHeight = ctaStyling?.container?.height?.dp
