@@ -1,5 +1,10 @@
 package com.appversal.appstorys.ui
 
+import android.app.Activity
+import android.content.ContextWrapper
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import com.appversal.appstorys.utils.SdkErrorTracker
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -8,6 +13,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -20,18 +26,21 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.toColorInt
+import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
 import com.appversal.appstorys.api.CommonMargins
 import com.appversal.appstorys.api.SlideResponse
@@ -69,6 +78,7 @@ private fun String?.toColorOr(default: Color): Color {
  *  fraction of the screen height. Mirrors _maxSheetFraction in survey.dart. */
 private const val MAX_SHEET_FRACTION = 0.85f
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SurveyBottomSheet(
     onDismissRequest: () -> Unit,
@@ -142,6 +152,14 @@ fun SurveyBottomSheet(
     }
     val othersTextPerSlide = remember(slides.size) {
         MutableList(slides.size) { "" }.toMutableStateList()
+    }
+    // Validation is shown only after the user presses the navigation CTA. Keep it
+    // per slide so returning to an incomplete response preserves useful feedback.
+    val showSelectionErrorPerSlide = remember(slides.size) {
+        List(slides.size) { mutableStateOf(false) }
+    }
+    val showOthersTextErrorPerSlide = remember(slides.size) {
+        List(slides.size) { mutableStateOf(false) }
     }
 
     // Track visited slide indices for back navigation (logic can jump slides)
@@ -224,17 +242,37 @@ fun SurveyBottomSheet(
         imageUrl = crossButton?.image
     )
 
-    // Use Dialog instead of ModalBottomSheet for full control
     if (!isVisible) return
 
-    Dialog(
-        onDismissRequest = { /* Do nothing - only cross button can dismiss */ },
-        properties = DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false
+    // Drawn in the host's own window (OverlayContainer.Content), not in a Dialog. Windows stack by
+    // the order they open, so the survey's Dialog, opening after displayDelay, landed on top of a
+    // modal that was already up. In the host window it sits under every campaign drawn after it
+    // in OverlayContainer.Content, whichever opens first.
+    val hostView = LocalView.current
+    val isLightSheet = backgroundColor.luminance() > 0.5f
+    DisposableEffect(hostView, isLightSheet) {
+        val window = generateSequence(hostView.context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<Activity>().firstOrNull()?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, hostView) }
+        val oldSoftInput = window?.attributes?.softInputMode ?: 0
+        val oldLightNav = controller?.isAppearanceLightNavigationBars ?: false
+        // imePadding() below needs adjustResize; adjustPan would also slide the window (cut-off
+        // top, gap above the keyboard). Keep the state bits, swap only the adjust bits.
+        window?.setSoftInputMode(
+            (oldSoftInput and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         )
-    ) {
+        // The sheet's background runs behind the navigation bar.
+        controller?.isAppearanceLightNavigationBars = isLightSheet
+        onDispose {
+            window?.setSoftInputMode(oldSoftInput)
+            controller?.isAppearanceLightNavigationBars = oldLightNav
+        }
+    }
+    // Only the ✕ closes a survey: Back must not reach the host (the Dialog swallowed it too).
+    if (LocalOnBackPressedDispatcherOwner.current != null) BackHandler {}
+
+    Box(modifier = Modifier.fillMaxSize()) {
         val backdropColor = appearance?.backdropColor.toColor(Color.Black)
         // backdropOpacity is the new field; fall back to legacy backgroundOpacity if not present
         val backdropAlpha = remember(appearance?.backdropOpacity, appearance?.backgroundOpacity) {
@@ -244,15 +282,22 @@ fun SurveyBottomSheet(
             raw.coerceIn(0, 100) / 100f
         }
 
-        // Sheet never grows past MAX_SHEET_FRACTION of the screen — past that it scrolls.
-        val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * MAX_SHEET_FRACTION).dp
-
-        Box(
+        // Flutter measures the full overlay viewport via MediaQuery. Use the
+        // full-screen overlay's layout bounds so the sheet caps cleanly at 85%
+        // of the screen height, matching Flutter's _maxSheetFraction.
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(backdropColor.copy(alpha = backdropAlpha)),
+                .background(backdropColor.copy(alpha = backdropAlpha))
+                // Like the Dialog it replaces: the backdrop blocks the screen below and a tap on
+                // it does nothing (dismissOnClickOutside = false).
+                .clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() }
+                ) {},
             contentAlignment = Alignment.BottomCenter
         ) {
+            val maxSheetHeight = maxHeight * MAX_SHEET_FRACTION
 
             // ✅ SHEET LAYER — container background has NO opacity applied
             Box(
@@ -261,28 +306,43 @@ fun SurveyBottomSheet(
                     .fillMaxWidth()
                     .wrapContentHeight()
                     .heightIn(max = maxSheetHeight)
-                    // SafeArea(top: false) → bottom inset only, plus keyboard inset
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .clip(
-                        RoundedCornerShape(
+                    // Like Flutter's BoxDecoration: round only the sheet surface;
+                    // do not clip descendants such as the configured cross button.
+                    // Background sits outside navigationBarsPadding/imePadding
+                    // so it mirrors Flutter's Container wrapping SafeArea(top: false).
+                    .background(
+                        color = backgroundColor,
+                        shape = RoundedCornerShape(
                             topStart = cornerRadiusTopStart,
                             topEnd = cornerRadiusTopEnd,
                             bottomStart = cornerRadiusBottomStart,
                             bottomEnd = cornerRadiusBottomEnd
                         )
                     )
-                    .background(backgroundColor)
+                    // SafeArea(top: false) → bottom inset only, plus keyboard inset
+                    .navigationBarsPadding()
+                    .imePadding()
                     .clickable(
                         indication = null,
                         interactionSource = remember { MutableInteractionSource() }
                     ) { /* consume clicks so they don't dismiss via backdrop */ }
             ) {
                 Box {
+                    val contentScrollState = rememberScrollState()
+                    // Every time the keyboard opens (not only on first focus: Back keeps
+                    // the field focused), scroll so the CTA sits above it.
+                    val imeVisible = WindowInsets.isImeVisible
+                    LaunchedEffect(imeVisible) {
+                        if (imeVisible) {
+                            // Wait for imePadding to shrink the sheet before reading maxValue.
+                            delay(300)
+                            contentScrollState.animateScrollTo(contentScrollState.maxValue)
+                        }
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(contentScrollState)
                             // appearance.padding wraps the sheet content; each element
                             // still adds its own margin on top of it.
                             .padding(
@@ -362,17 +422,27 @@ fun SurveyBottomSheet(
                                     selectedOptions = currentSelectedInPage,
                                     showInputBox = showInputBox,
                                     othersText = othersTextPerSlide[pageIndex],
+                                    showSelectionError = showSelectionErrorPerSlide[pageIndex].value,
+                                    showOthersTextError = showOthersTextErrorPerSlide[pageIndex].value,
                                     onOptionSelected = { optionName ->
                                         val current = selectedOptionsPerSlide[pageIndex].value
-                                        selectedOptionsPerSlide[pageIndex].value =
+                                        val updated =
                                             if (current.contains(optionName)) current - optionName
                                             else current + optionName
-                                        if (optionName == "Others" && current.contains("Others")) {
+                                        selectedOptionsPerSlide[pageIndex].value = updated
+                                        if (updated.isNotEmpty()) {
+                                            showSelectionErrorPerSlide[pageIndex].value = false
+                                        }
+                                        if (!updated.contains("Others")) {
                                             othersTextPerSlide[pageIndex] = ""
+                                            showOthersTextErrorPerSlide[pageIndex].value = false
                                         }
                                     },
                                     onOthersTextChanged = { text ->
                                         othersTextPerSlide[pageIndex] = text
+                                        if (text.isNotBlank()) {
+                                            showOthersTextErrorPerSlide[pageIndex].value = false
+                                        }
                                     }
                                 )
                             }
@@ -465,7 +535,13 @@ fun SurveyBottomSheet(
                                     text = buttonText,
                                     config = navButtonConfig,
                                     onClick = {
-                                        if (!isCurrentSlideValidInRow) return@CTAButton
+                                        val requiresOthersText = currentSelectedInRow.contains("Others")
+                                        val hasOthersText = othersTextPerSlide[currentPage].isNotBlank()
+                                        val hasSelectionError = !isCurrentSlideValidInRow
+                                        val hasOthersTextError = requiresOthersText && !hasOthersText
+                                        showSelectionErrorPerSlide[currentPage].value = hasSelectionError
+                                        showOthersTextErrorPerSlide[currentPage].value = hasOthersTextError
+                                        if (hasSelectionError || hasOthersTextError) return@CTAButton
 
                                         // ── Track "clicked" for selected options ─────────────────────────
                                         val selectedOptionKeys = currentSelectedInRow
@@ -551,18 +627,20 @@ fun SurveyBottomSheet(
                                 )
                             }
 
-                            // ── Dot indicators — always rendered, like Flutter ─────────────
-                            DotsIndicator(
-                                modifier = Modifier.align(Alignment.CenterHorizontally),
-                                totalDots = slides.size,
-                                selectedIndex = currentPage,
-                                selectedColor = surveyDetails.styling?.cta?.container?.backgroundColor
-                                    .toColorOr(Color(0xFF1F35DB)),
-                                unSelectedColor = surveyDetails.styling?.options?.nonSelectedOptions
-                                    ?.colors?.border.toColorOr(Color(0xFFE5E7EB)),
-                                dotSize = 8.dp,
-                                selectedLength = 20.dp
-                            )
+                            // ── Dot indicators — only when there is more than one slide ────
+                            if (slides.size > 1) {
+                                DotsIndicator(
+                                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                                    totalDots = slides.size,
+                                    selectedIndex = currentPage,
+                                    selectedColor = surveyDetails.styling?.cta?.container?.backgroundColor
+                                        .toColorOr(Color(0xFF1F35DB)),
+                                    unSelectedColor = surveyDetails.styling?.options?.nonSelectedOptions
+                                        ?.colors?.border.toColorOr(Color(0xFFE5E7EB)),
+                                    dotSize = 8.dp,
+                                    selectedLength = 20.dp
+                                )
+                            }
 
                         } // end if/else showThankYou
                     }
@@ -596,7 +674,7 @@ fun SurveyBottomSheet(
                 }
             } // end sheet Box
         } // end outer Box
-    } // end Dialog
+    } // end host-window Box
 } // end SurveyBottomSheet
 
 // ── Thank You page ────────────────────────────────────────────────────────────
@@ -816,6 +894,8 @@ private fun SurveyContent(
     selectedOptions: Set<String>,
     showInputBox: Boolean,
     othersText: String,
+    showSelectionError: Boolean,
+    showOthersTextError: Boolean,
     onOptionSelected: (String) -> Unit,
     onOthersTextChanged: (String) -> Unit,
 ) {
@@ -844,6 +924,10 @@ private fun SurveyContent(
 
     val optionsConfig = styling?.options
     val optionsSpacing = optionsConfig?.optionsSpacing?.toIntOrNull() ?: 12
+
+    // Validation text follows the title colour (same fallback chain the title uses).
+    val validationColor = (styling?.title?.textStyle?.color ?: styling?.surveyQuestionColor)
+        .toColorOr(Color(0xFF111827))
 
     Column(
         modifier = Modifier
@@ -933,6 +1017,10 @@ private fun SurveyContent(
             }
         }
 
+        if (showSelectionError) {
+            SurveyValidationMessage("Select an option to continue", validationColor)
+        }
+
         // Others text input
         if (showInputBox) {
             val addlStyle = styling?.options?.additionalComments
@@ -940,6 +1028,8 @@ private fun SurveyContent(
             val addlTextStyle = addlStyle?.textStyle
             val addlBgColor = addlColors?.background.toColorOr(Color.White)
             val addlBorderColor = addlColors?.border.toColorOr(Color(0xFFE5E7EB))
+            val displayedBorderColor =
+                if (showOthersTextError) Color(0xFFB91C1C) else addlBorderColor
             val addlTextColor = addlColors?.text.toColorOr(Color(0xFF6B7280))
             val addlFontSize = (addlTextStyle?.fontSize ?: 12).sp
             val addlFontWeight =
@@ -957,6 +1047,8 @@ private fun SurveyContent(
             // Dashboard sends a number or, once edited, a string ("2")
             val addlBorderWidth = ((addlTextStyle?.borderwidth as? JsonPrimitive)
                 ?.contentOrNull?.toFloatOrNull() ?: 1f).dp
+            val displayedBorderWidth =
+                if (showOthersTextError) maxOf(addlBorderWidth.value, 1f).dp else addlBorderWidth
 
             // additionalComments has no cornerRadius field, so it follows the
             // options.cornerRadius the rest of the list uses.
@@ -985,7 +1077,7 @@ private fun SurveyContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(color = addlBgColor, shape = commentShape)
-                    .border(width = addlBorderWidth, color = addlBorderColor, shape = commentShape)
+                    .border(width = displayedBorderWidth, color = displayedBorderColor, shape = commentShape)
             ) {
                 BasicTextField(
                     value = othersText,
@@ -1020,10 +1112,53 @@ private fun SurveyContent(
                 )
             }
 
+            if (showOthersTextError) {
+                SurveyValidationMessage("Enter your feedback to continue", validationColor)
+            }
+
             // Bottom half of the Others block spacing (Flutter wraps the whole
             // Others + comment group in Padding(bottom: optionsSpacing)).
             Spacer(modifier = Modifier.height(optionsSpacing.dp))
         }
+    }
+}
+
+/** Info icon + text in the survey title's colour: no background, no box. */
+@Composable
+private fun SurveyValidationMessage(message: String, color: Color) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp), // hardcoded top/bottom padding
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Canvas(modifier = Modifier.size(14.dp)) {
+            val strokeWidth = 1.dp.toPx()
+            val centerX = size.width / 2f
+            drawCircle(
+                color = color,
+                radius = size.minDimension / 2f - strokeWidth / 2f,
+                style = Stroke(width = strokeWidth)
+            )
+            drawLine(
+                color = color,
+                start = Offset(centerX, size.height * 0.28f),
+                end = Offset(centerX, size.height * 0.58f),
+                strokeWidth = strokeWidth,
+                cap = StrokeCap.Round
+            )
+            drawCircle(
+                color = color,
+                radius = strokeWidth * 0.7f,
+                center = Offset(centerX, size.height * 0.76f)
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = message,
+            color = color,
+            fontSize = 12.sp
+        )
     }
 }
 
