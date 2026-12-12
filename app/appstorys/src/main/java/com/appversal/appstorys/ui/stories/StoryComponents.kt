@@ -1059,7 +1059,6 @@ internal fun StoryScreenContent(
                     StorySlideForeground(
                         slide = currentSlide,
                         onCtaClick = { redirect ->
-                            sendEvent(Pair(currentSlide, "CLK"))
                             sendClickEvent(Pair(currentSlide, "clicked"))
                             // A page name / deep link closes the story first, so the host screen shows
                             AppStorys.handleNavigation(redirect, onClose = onDismiss, closeBeforeInAppLink = true)
@@ -1125,7 +1124,6 @@ internal fun StoryScreenContent(
                                 text = currentSlide.buttonText ?: "",
                                 config = ctaButtonConfig,
                                 onClick = {
-                                    sendEvent(Pair(currentSlide, "CLK"))
                                     sendClickEvent(Pair(currentSlide, "clicked"))
                                     // A page name / deep link closes the story first, so the host screen shows
                                     AppStorys.handleNavigation(currentSlide.link, onClose = onDismiss, closeBeforeInAppLink = true)

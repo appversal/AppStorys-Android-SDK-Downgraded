@@ -283,17 +283,16 @@ private fun JsonObject?.borderRadiusDp(
 // model already used for viewed-story tracking (SharedPreferences), so it survives
 // process death and full app restarts, not just recomposition or navigation.
 /**
- * The studio's option-corner slider. `optionRadius` is NOT a length: it is
- * `(cornerRadius / optionHeight) * size.height`, i.e. the corner as a fraction of the
- * option's own height (0.5 = full pill) folded into the sticker's height %. Reading it
- * as canvas px made every value above ~0.1 render as a full pill. Verified 1:1 against
- * the studio's snapshots for POLL, QUIZ and INPUT on 1920 / 2400 / 2868-tall canvases.
+ * The studio's option-corner slider runs 0–100, where 100 = full pill, so the corner is
+ * `optionRadius / 2` percent of the option's rendered height (matches the studio's own
+ * snapshots for poll, quiz, input and media quiz). The height is only known on device.
  */
-private fun JsonObject?.optionCornerShape(fallback: Shape): Shape {
-    val r = this.float("optionRadius") ?: return fallback
-    val hPct = this.obj("size").float("height")?.takeIf { it > 0f } ?: return fallback
-    return RoundedCornerShape(percent = (r / hPct * 100f).roundToInt().coerceIn(0, 50))
-}
+private fun JsonObject?.optionRadiusPercent(): Float? =
+    this.float("optionRadius")?.let { it.coerceIn(0f, 100f) / 2f }
+
+// A percent corner resolves against the shorter side, i.e. the option's height.
+private fun JsonObject?.optionCornerShape(fallback: Shape): Shape =
+    optionRadiusPercent()?.let { RoundedCornerShape(percent = it.roundToInt()) } ?: fallback
 
 private const val INTERACTION_RESPONSES_PREFS = "AppStoryInteractionResponses"
 
@@ -1744,11 +1743,9 @@ private fun MediaQuizInteraction(
         val tileSpacing = tileSize * spacingRatio
         val labelSpacing = tileSize * labelGapRatio
         val labelSize = tileSize * labelFontRatio
-        val imageRadius = styling.borderRadiusDp(
-            scope,
-            fallback = tileSize * 0.16f,
-            key = "optionRadius"
-        )
+        // Tiles are square, so the tile size is the option height.
+        val imageRadius = styling.optionRadiusPercent()?.let { tileSize * (it / 100f) }
+            ?: (tileSize * 0.16f)
         val selectedBorderWidth = tileSize * 0.025f
 
         Column(
@@ -1817,7 +1814,11 @@ private fun MediaQuizInteraction(
                             val borderWidth = if (showBorder) selectedBorderWidth else tileSize * 0.015f
                             // Soft outer ring around a revealed tile (green / red glow).
                             val ringWidth = tileSize * 0.03f
-                            val innerRadius = (imageRadius - ringWidth).coerceAtLeast(0.dp)
+                            // Only a tile drawn inside the ring is inset; without the ring
+                            // it IS the outer edge and takes the full radius.
+                            val innerRadius =
+                                if (showBorder) (imageRadius - ringWidth).coerceAtLeast(0.dp)
+                                else imageRadius
                             val badgeSize = tileSize * 0.2f
                             val numberSize = labelSize * 1.35f
                             // After answering, grey out every tile the user did not pick.
