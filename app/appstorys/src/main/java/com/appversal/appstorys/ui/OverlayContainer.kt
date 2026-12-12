@@ -6,6 +6,8 @@ import android.graphics.Rect
 import android.os.Build
 import android.util.Log
 import android.view.View
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,7 +25,9 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.boundsInWindow
@@ -153,12 +157,16 @@ object OverlayContainer {
             }
         }
 
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .navigationBarsPadding()
-                .statusBarsPadding(),
-            content = {
+        // Three stacked layers in ONE window: campaigns under the tooltip, the tooltip itself, campaigns
+        // over it. The tooltip used to be a Popup (its own window), so it landed on top of any sheet that
+        // opened before it no matter where it sat in this list.
+        Box(modifier = modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .navigationBarsPadding()
+                    .statusBarsPadding()
+            ) {
                 AppStorys.PinnedBanner(
                     bottomPadding = bottomPadding + bannerBottomPadding,
                 )
@@ -180,7 +188,23 @@ object OverlayContainer {
                 AppStorys.CSAT(
                     bottomPadding = bottomPadding + csatBottomPadding,
                 )
+            }
 
+            TooltipLayer(Modifier.matchParentSize())
+
+            // Survey, bottom sheet, spin wheel and modal are unpadded like the windows they used to
+            // be: their backdrops cover the whole screen and they handle the system bars themselves.
+            // None of them opens a window any more, so this order is the order on screen.
+            AppStorys.Survey()
+
+            AppStorys.BottomSheet()
+
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .navigationBarsPadding()
+                    .statusBarsPadding()
+            ) {
                 AppStorys.Milestone(
                     topPadding = topPadding,
                     bottomPadding = bottomPadding,
@@ -188,69 +212,69 @@ object OverlayContainer {
                 )
 
                 AppStorys.ScratchCard()
+            }
 
-                AppStorys.SpinTheWheel()
+            AppStorys.SpinTheWheel()
 
-                AppStorys.BottomSheet()
+            AppStorys.Modals()
 
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .navigationBarsPadding()
+                    .statusBarsPadding()
+            ) {
                 AppStorys.TestUserButton(
                     activity = activity
                 )
-
-                AppStorys.Survey()
-
-                val visibleTooltips by remember {
-                    derivedStateOf {
-                        tooltips.filter { constraints.containsKey(it.target) }
-                    }
-                }
-
-                visibleTooltips.forEach { tooltip ->
-                    val coordinates by rememberUpdatedState(constraints[tooltip.target])
-                    val settled = rememberSettled(coordinates)
-                    if (coordinates != null && settled) {
-                        // Renders the tooltip popup.
-                        Popup(
-                            popupPositionProvider = object : PopupPositionProvider {
-                                override fun calculatePosition(
-                                    anchorBounds: IntRect,
-                                    windowSize: IntSize,
-                                    layoutDirection: LayoutDirection,
-                                    popupContentSize: IntSize
-                                ): IntOffset = IntOffset.Zero
-                            },
-                            properties = PopupProperties(
-                                focusable = true,
-                                dismissOnBackPress = true,
-                                dismissOnClickOutside = true
-                            ),
-                            onDismissRequest = ::dismissTooltip,
-                            content = {
-                                ShowcaseView(
-                                    visible = true,
-                                    targetCoordinates = coordinates!!,
-                                    highlight = ShowcaseHighlight.Rectangular(
-                                        cornerRadius = tooltip.styling?.appearance?.highlight?.radius?.dp
-                                            ?: 8.dp,
-                                        padding = tooltip.styling?.appearance?.highlight?.padding?.dp
-                                            ?: 8.dp
-                                    ),
-                                    tooltip = tooltip
-                                )
-
-                                // Renders the tooltip content.
-                                TooltipContent(
-                                    tooltip = tooltip,
-                                    coordinates = coordinates!!
-                                )
-                            }
-                        )
-                    }
-                }
-
-                AppStorys.Modals()
             }
-        )
+        }
+    }
+
+    /**
+     * Tooltips drawn in the host's own window (not a Popup), so every campaign drawn after this
+     * layer — survey, bottom sheet, modal — covers them, and they stay visible underneath.
+     */
+    @Composable
+    private fun TooltipLayer(modifier: Modifier) {
+        // Screen position of this layer; target bounds are moved into its frame.
+        var origin by remember { mutableStateOf<Offset?>(null) }
+
+        Box(modifier.onGloballyPositioned { origin = it.localToScreen(Offset.Zero) }) {
+            val layerOrigin = origin ?: return@Box
+            val visibleTooltips by remember {
+                derivedStateOf { tooltips.filter { constraints.containsKey(it.target) } }
+            }
+
+            visibleTooltips.forEach { tooltip ->
+                val coordinates by rememberUpdatedState(constraints[tooltip.target])
+                val settled = rememberSettled(coordinates)
+                val coords = coordinates
+                if (coords != null && settled) {
+                    val local = remember(coords, layerOrigin) {
+                        coords.copy(boundsInRoot = { coords.boundsOnScreen().translate(-layerOrigin) })
+                    }
+
+                    // Was the Popup's dismissOnBackPress. Composed only while shown, so it is
+                    // registered after overlayElements' handler and wins.
+                    if (LocalOnBackPressedDispatcherOwner.current != null) {
+                        BackHandler(onBack = ::dismissTooltip)
+                    }
+
+                    ShowcaseView(
+                        visible = true,
+                        targetCoordinates = local,
+                        highlight = ShowcaseHighlight.Rectangular(
+                            cornerRadius = tooltip.styling?.appearance?.highlight?.radius?.dp ?: 8.dp,
+                            padding = tooltip.styling?.appearance?.highlight?.padding?.dp ?: 8.dp
+                        ),
+                        tooltip = tooltip
+                    )
+                    // Full-size and clickable: a tap anywhere dismisses (the Popup's dismissOnClickOutside).
+                    TooltipContent(tooltip = tooltip, coordinates = local)
+                }
+            }
+        }
     }
 
     /**
@@ -372,7 +396,8 @@ object OverlayContainer {
             height = size.height,
             boundsInParent = { boundsInParent() },
             boundsInRoot = { boundsInRoot() },
-            boundsInWindow = { boundsInWindow() }
+            boundsInWindow = { boundsInWindow() },
+            boundsOnScreen = { boundsInRoot().translate(localToScreen(Offset.Zero) - positionInRoot()) }
         )
     }
 
@@ -476,6 +501,14 @@ object OverlayContainer {
                     (loc[1] - sbh).toFloat(),
                     (loc[0] + width).toFloat(),
                     (loc[1] - sbh + height).toFloat()
+                )
+            },
+            boundsOnScreen = {
+                val loc = IntArray(2)
+                getLocationOnScreen(loc)
+                androidx.compose.ui.geometry.Rect(
+                    loc[0].toFloat(), loc[1].toFloat(),
+                    (loc[0] + width).toFloat(), (loc[1] + height).toFloat()
                 )
             },
 //            boundsInWindow = {
