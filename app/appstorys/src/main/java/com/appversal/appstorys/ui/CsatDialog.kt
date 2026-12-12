@@ -438,8 +438,6 @@ private fun MainContent(
             )
         )
 
-        Spacer(modifier = Modifier.height(4.dp))
-
         CommonText(
             modifier = Modifier
                 .padding(
@@ -461,8 +459,6 @@ private fun MainContent(
                 fontDecoration = subtitleTextStyle?.fontDecoration
             )
         )
-
-        Spacer(modifier = Modifier.height(16.dp))
 
         // Rating component - supports stars, emojis, and numbers
         RatingComponent(
@@ -500,9 +496,7 @@ private fun FeedbackContent(
     onSubmit: () -> Unit,
     csatDetails: CSATDetails
 ) {
-    Column(
-        modifier = Modifier.padding(top = 8.dp)
-    ) {
+    Column {
         val optionsConfig = csatDetails.styling?.feedbackPage?.options
         val optionMargin = optionsConfig?.margin
         val optionSpacing = optionsConfig?.optionsSpacing ?: 8
@@ -581,13 +575,11 @@ private fun FeedbackContent(
                     }
                 }
 
-                if (optionSpacing > 0) {
+                if (optionSpacing > 0 && option != feedbackOptions?.last()) {
                     Spacer(modifier = Modifier.height(optionSpacing.dp))
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(8.dp))
 
         // Only show additional comments if enabled (default to true for backward compatibility)
         val isAdditionalCommentsEnabled =
@@ -876,8 +868,6 @@ private fun ThankYouContent(
                         ?: listOf("bold")
                 )
             )
-
-            Spacer(modifier = Modifier.height(4.dp))
         }
 
         // Extract subtitle textStyle
@@ -905,8 +895,6 @@ private fun ThankYouContent(
                     fontDecoration = subtitleTextStyle?.fontDecoration
                 )
             )
-
-            Spacer(modifier = Modifier.height(16.dp))
         }
 
         CsatCtaButton(
@@ -1068,10 +1056,7 @@ private fun StarRating(
 
         Box(
             modifier = Modifier
-                .padding(
-                    horizontal = ratingItemHorizontalPadding(csatDetails, 12),
-                    vertical = 3.dp
-                )
+                .padding(horizontal = ratingItemHorizontalPadding(csatDetails, 12))
                 .then(
                     if (container != null) {
                         val containerBorderWidth = container.borderWidth ?: 0
@@ -1160,15 +1145,12 @@ private fun EmojiRating(
         }
 
         // Flutter: 46dp container, spacing/2 horizontal padding a side (8dp gap by
-        // default), 2dp vertical. Circular unless rating.cornerRadius is sent.
+        // default). Circular unless rating.cornerRadius is sent.
         val shape = ratingShape(csatDetails)
 
         Box(
             modifier = Modifier
-                .padding(
-                    horizontal = ratingItemHorizontalPadding(csatDetails, 8),
-                    vertical = 2.dp
-                )
+                .padding(horizontal = ratingItemHorizontalPadding(csatDetails, 8))
                 .size(46.dp)
                 .clip(shape)
                 .background(containerFill)
@@ -1247,16 +1229,13 @@ private fun NumberRating(
             else -> numberConfig?.low?.stylingContainer?.borderWidth ?: 1
         }
 
-        // Flutter: spacing/2 horizontal padding a side (12dp gap by default), 2dp
-        // vertical. Circular unless rating.cornerRadius is sent.
+        // Flutter: spacing/2 horizontal padding a side (12dp gap by default).
+        // Circular unless rating.cornerRadius is sent.
         val shape = ratingShape(csatDetails)
 
         Box(
             modifier = Modifier
-                .padding(
-                    horizontal = ratingItemHorizontalPadding(csatDetails, 12),
-                    vertical = 2.dp
-                )
+                .padding(horizontal = ratingItemHorizontalPadding(csatDetails, 12))
                 .size(boxSize.dp)
                 .clip(shape)
                 .background(containerFill)

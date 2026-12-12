@@ -1338,16 +1338,10 @@ object AppStorys {
                         isVisibleState = true
                     }
 
-                    val bottomPaddingValue =
-                        (style?.appearance?.margin?.bottom?.dp?.plus(bottomPadding))
-                            ?: bottomPadding
-
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(
-                                bottom = bottomPaddingValue
-                            ),
+                            .padding(bottom = bottomPadding),
                         contentAlignment = Alignment.BottomCenter
                     ) {
                         AnimatedVisibility(
