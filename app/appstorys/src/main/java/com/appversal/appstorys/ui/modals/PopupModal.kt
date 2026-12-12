@@ -18,8 +18,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.appversal.appstorys.api.Modal
 import com.appversal.appstorys.api.ModalDetails
 import com.appversal.appstorys.api.TextStyling
@@ -27,6 +25,7 @@ import com.appversal.appstorys.ui.common_components.CommonText
 import com.appversal.appstorys.ui.common_components.CrossButton
 import com.appversal.appstorys.ui.common_components.createCrossButtonConfig
 import com.appversal.appstorys.ui.common_components.parseColorString
+import com.appversal.appstorys.ui.common_components.InPageDialog
 import com.appversal.appstorys.utils.noRippleClickable
 
 @Composable
@@ -92,13 +91,6 @@ private fun ModalWithCTA(
     val crossButton = modal.styling?.crossButton
     val crossSize = crossButton?.default?.size ?: crossButton?.size ?: crossButton?.size
 
-    // Content padding
-    val padding = appearance?.padding
-    val contentPaddingStart = padding?.left?.dp ?: 16.dp
-    val contentPaddingEnd = padding?.right?.dp ?: 16.dp
-    val contentPaddingTop = padding?.top?.dp ?: 16.dp
-    val contentPaddingBottom = padding?.bottom?.dp ?: 16.dp
-
     // Cross button
     // The enabled flag comes from styling.crossButton.enabled
     val crossEnableFlag = crossButton?.enabled ?: crossButton?.enableCrossButton
@@ -136,15 +128,9 @@ private fun ModalWithCTA(
     // Get pre-loaded aspect ratio to set container size BEFORE media renders
     val preloadedAspectRatio = mediaLoadState.getAspectRatio()
 
-    // Show the Dialog - media is preloaded so should appear instantly
-    Dialog(
-        onDismissRequest = onCloseClick,
-        properties = DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = true,
-            usePlatformDefaultWidth = false
-        )
-    ) {
+    // Media is preloaded so it appears instantly. Drawn in the host window, not a Dialog
+    // window, so the campaign z-order decides what covers it (see InPageDialog).
+    InPageDialog(onDismissRequest = onCloseClick) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -220,9 +206,6 @@ private fun ModalWithCTA(
                         if (hasContent) {
                             ModalContentSection(
                                 modal = modal,
-                                paddingStart = contentPaddingStart,
-                                paddingEnd = contentPaddingEnd,
-                                paddingTop = contentPaddingTop,
                                 onPrimaryCta = onPrimaryCta,
                                 onSecondaryCta = onSecondaryCta
                             )
@@ -246,9 +229,6 @@ private fun ModalWithCTA(
 @Composable
 private fun ModalContentSection(
     modal: Modal,
-    paddingStart: androidx.compose.ui.unit.Dp,
-    paddingEnd: androidx.compose.ui.unit.Dp,
-    paddingTop: androidx.compose.ui.unit.Dp,
     onPrimaryCta: ((String?) -> Unit)?,
     onSecondaryCta: ((String?) -> Unit)?
 ) {
@@ -256,22 +236,14 @@ private fun ModalContentSection(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Title and Subtitle inside padded area
+        // Spacing around title/subtitle comes only from the dashboard margins
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = paddingStart,
-                    end = paddingEnd,
-                    top = paddingTop,
-                    bottom = 0.dp  // No bottom padding - CTAs handle their own spacing
-                ),
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Title
             modal.content?.titleText?.let { title ->
                 val titleStyling = modal.styling?.title
-                Spacer(modifier = Modifier.height(12.dp))
                 CommonText(
                     modifier = Modifier.fillMaxWidth(),
                     text = title,
@@ -280,7 +252,8 @@ private fun ModalContentSection(
                         fontSize = titleStyling?.fontSize ?: titleStyling?.size ?: 16,
                         fontFamily = titleStyling?.fontFamily ?: "",
                         textAlign = titleStyling?.textAlign ?: titleStyling?.alignment?.trim()?.lowercase(),
-                        fontDecoration = titleStyling?.fontDecoration
+                        fontDecoration = titleStyling?.fontDecoration,
+                        margin = titleStyling?.margin
                     )
                 )
             }
@@ -288,7 +261,6 @@ private fun ModalContentSection(
             // Subtitle
             modal.content?.subtitleText?.let { subtitle ->
                 val subtitleStyling = modal.styling?.subTitle
-                Spacer(modifier = Modifier.height(6.dp))
                 CommonText(
                     modifier = Modifier.fillMaxWidth(),
                     text = subtitle,
@@ -297,7 +269,8 @@ private fun ModalContentSection(
                         fontSize = subtitleStyling?.fontSize ?: subtitleStyling?.size ?: 14,
                         fontFamily = subtitleStyling?.fontFamily ?: "",
                         textAlign = subtitleStyling?.textAlign ?: subtitleStyling?.alignment?.trim()?.lowercase(),
-                        fontDecoration = subtitleStyling?.fontDecoration
+                        fontDecoration = subtitleStyling?.fontDecoration,
+                        margin = subtitleStyling?.margin
                     )
                 )
             }

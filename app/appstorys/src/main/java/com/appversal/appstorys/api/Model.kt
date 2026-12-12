@@ -2049,7 +2049,8 @@ data class ModalTextStyling(
     val fontStyle: String? = null,
     val size: Int? = null,
     val fontSize: Int? = null,  // Alternate field name
-    val fontDecoration: List<String>? = null  // Support bold, italic, underline
+    val fontDecoration: List<String>? = null,  // Support bold, italic, underline
+    val margin: CommonMargins? = null  // dashboard {top,right,bottom,left}
 )
 
 @Serializable
