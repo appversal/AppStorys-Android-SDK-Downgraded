@@ -296,11 +296,7 @@ object AppStorys {
 
     // private val subscribeSyncDeferred = CompletableDeferred<Unit>()
 
-    private fun generateAnonymousUserId(): String {
-        val timestamp = System.currentTimeMillis()
-        val deviceModel = Build.MODEL.replace(" ", "_").lowercase()
-        return "${timestamp}_${deviceModel}"
-    }
+    private fun generateAnonymousUserId(): String = java.util.UUID.randomUUID().toString()
 
     /**
      * Gets the stored user ID from SharedPreferences or generates a new one
