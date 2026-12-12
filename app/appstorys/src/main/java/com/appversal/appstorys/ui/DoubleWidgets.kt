@@ -4,7 +4,6 @@ import com.appversal.appstorys.utils.SdkErrorTracker
 import com.appversal.appstorys.utils.GifImageLoader
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -20,7 +19,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.appversal.appstorys.utils.isGifUrl
-import kotlinx.coroutines.delay
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.rememberAsyncImagePainter
 import coil.request.CachePolicy
@@ -39,45 +37,20 @@ internal fun DoubleWidgets(
     itemContent: @Composable (index: Int) -> Unit,
     pagerState: PagerState,
     itemsCount: Int,
-    autoSlideDuration: Long = AUTO_SLIDE_DURATION,
-    selectedColor: Color = Color.Black,
-    unSelectedColor: Color = Color.Gray,
-    selectedLength: Dp = 20.dp,
-    dotSize: Dp = 8.dp,
-    spacingBetweenImagesAndDots: Dp = 12.dp,
-    width: Dp? = null
+    autoSlideDuration: Long = AUTO_SLIDE_DURATION
 ) {
-    val isDragged by pagerState.interactionSource.collectIsDraggedAsState()
+    val progress = rememberAutoSlideProgress(pagerState, autoSlideDuration)
 
-    LaunchedEffect(!isDragged) {
-        if (!isDragged) {
-            while (true) {
-                delay(autoSlideDuration)
-                val nextPage = (pagerState.currentPage + 1) % itemsCount
-                pagerState.animateScrollToPage(nextPage)
-            }
-        }
-    }
-
-    Column(
+    Box(
         modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
+        contentAlignment = Alignment.TopCenter
     ) {
         HorizontalPager(state = pagerState) { page ->
-            itemContent(page)
+            itemContent(page % itemsCount)
 
         }
         if (itemsCount > 1) {
-            Spacer(modifier = Modifier.height(spacingBetweenImagesAndDots))
-            DotsIndicator(
-                modifier = Modifier.padding(horizontal = 8.dp).then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()),
-                totalDots = itemsCount,
-                selectedIndex = pagerState.currentPage % itemsCount,
-                dotSize = dotSize,
-                selectedColor = selectedColor,
-                unSelectedColor = unSelectedColor,
-                selectedLength = selectedLength
-            )
+            WidgetDots(pagerState, itemsCount, progress)
         }
     }
 }

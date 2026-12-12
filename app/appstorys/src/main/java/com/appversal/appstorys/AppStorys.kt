@@ -2208,9 +2208,13 @@ object AppStorys {
                 ) && widgetDetails.type == "full"
             ) {
                 val sortedWidgetImages = widgetDetails.widgetImages.sortedBy { it.order }
-                val pagerState = rememberPagerState(pageCount = {
-                    sortedWidgetImages.count()
-                })
+                // Endless pager: start on image 1 and keep stepping forward,
+                // so the last image slides into the first. Index with % n.
+                val n = sortedWidgetImages.size
+                val pagerState = rememberPagerState(
+                    initialPage = if (n > 1) (Int.MAX_VALUE / 2).let { it - it % n } else 0,
+                    pageCount = { if (n > 1) Int.MAX_VALUE else n }
+                )
                 val widthInDp: Dp? = widgetDetails.width?.dp
 
                 val calculatedHeight =
@@ -2235,7 +2239,7 @@ object AppStorys {
                 LaunchedEffect(pagerState.currentPage, isVisible) {
                     if (isVisible) {
                         campaign?.id?.let {
-                            val currentWidgetId = sortedWidgetImages[pagerState.currentPage].id
+                            val currentWidgetId = sortedWidgetImages[pagerState.currentPage % n].id
 
                             if (currentWidgetId != null && !impressions.value.contains(
                                     currentWidgetId
@@ -2342,10 +2346,10 @@ object AppStorys {
             val screenWidth = configuration.screenWidthDp.dp
 
             if (widgetDetails != null && campaign.id != null &&
-                !disabledCampaigns.value.contains(campaign.id) && widgetDetails.widgetImages != null && widgetDetails.type == "half"
+                !disabledCampaigns.value.contains(campaign.id) && widgetDetails.type == "half" &&
+                // turnToPair() drops a lone image, so < 2 images = 0 pages (and a % 0 crash)
+                widgetDetails.widgetImages != null && widgetDetails.widgetImages.size >= 2
             ) {
-                val widthInDp: Dp? = widgetDetails.width?.dp
-
                 val calculatedHeight =
                     if (widgetDetails.width != null && widgetDetails.height != null) {
                         val aspectRatio =
@@ -2363,40 +2367,44 @@ object AppStorys {
                     }
 
                 val widgetImagesPairs = widgetDetails.widgetImages.turnToPair()
-                val pagerState = rememberPagerState(pageCount = {
-                    widgetImagesPairs.count()
-                })
+                // Endless pager, same as the full widget: index with % n.
+                val n = widgetImagesPairs.size
+                val pagerState = rememberPagerState(
+                    initialPage = if (n > 1) (Int.MAX_VALUE / 2).let { it - it % n } else 0,
+                    pageCount = { if (n > 1) Int.MAX_VALUE else n }
+                )
 
                 LaunchedEffect(pagerState.currentPage, isVisible) {
                     if (isVisible) {
                         campaign?.id?.let {
+                            val page = pagerState.currentPage % n
 
-                            if (widgetImagesPairs[pagerState.currentPage].first.id != null && !impressions.value.contains(
-                                    widgetImagesPairs[pagerState.currentPage].first.id
+                            if (widgetImagesPairs[page].first.id != null && !impressions.value.contains(
+                                    widgetImagesPairs[page].first.id
                                 )
                             ) {
                                 val impressions = ArrayList(impressions.value)
-                                impressions.add(widgetImagesPairs[pagerState.currentPage].first.id)
+                                impressions.add(widgetImagesPairs[page].first.id)
                                 this@AppStorys.impressions.emit(impressions)
                                 trackEvents(
                                     it,
                                     "viewed",
-                                    mapOf("widget_image" to widgetImagesPairs[pagerState.currentPage].first.id!!)
+                                    mapOf("widget_image" to widgetImagesPairs[page].first.id!!)
                                 )
 
                             }
 
-                            if (widgetImagesPairs[pagerState.currentPage].second.id != null && !impressions.value.contains(
-                                    widgetImagesPairs[pagerState.currentPage].second.id
+                            if (widgetImagesPairs[page].second.id != null && !impressions.value.contains(
+                                    widgetImagesPairs[page].second.id
                                 )
                             ) {
                                 val impressions = ArrayList(impressions.value)
-                                impressions.add(widgetImagesPairs[pagerState.currentPage].second.id)
+                                impressions.add(widgetImagesPairs[page].second.id)
                                 this@AppStorys.impressions.emit(impressions)
                                 trackEvents(
                                     it,
                                     "viewed",
-                                    mapOf("widget_image" to widgetImagesPairs[pagerState.currentPage].second.id!!)
+                                    mapOf("widget_image" to widgetImagesPairs[page].second.id!!)
                                 )
 
                             }
@@ -2425,7 +2433,6 @@ object AppStorys {
                         },
                     pagerState = pagerState,
                     itemsCount = widgetImagesPairs.count(),
-                    width = widthInDp ?: staticWidth,
                     itemContent = { index ->
                         val (leftImage, rightImage) = widgetImagesPairs[index]
                         Row(
