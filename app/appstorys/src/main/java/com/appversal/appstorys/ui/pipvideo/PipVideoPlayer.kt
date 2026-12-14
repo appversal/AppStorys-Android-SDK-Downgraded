@@ -139,9 +139,17 @@ internal fun PipVideo(
     onCloseCta: () -> Unit,
     onButtonClick: (isSmallVideo: Boolean) -> Unit,
     onSmallVideoClick: () -> Unit = {},
-    onExpandClick: () -> Unit = {}
+    onExpandClick: () -> Unit = {},
+    // Back in the app after leaving it from the fullscreen player: open fullscreen again.
+    startExpanded: Boolean = false,
+    onFullScreenChange: (Boolean) -> Unit = {}
 ) {
     var isFullScreen by remember { mutableStateOf(false) }
+    // The small PIP is placed (invisibly) first so the fullscreen player knows where
+    // to shrink to, then fullscreen opens; see the isInitialized branch below.
+    var pendingExpand by remember {
+        mutableStateOf(startExpanded && !fullScreenVideoUri.isNullOrEmpty())
+    }
     // Fullscreen sound choice. It lives here, not in the dialog, so a mute
     // survives minimise + re-expand; a new campaign (new video) resets it.
     var isFullScreenMuted by remember(fullScreenVideoUri) { mutableStateOf(false) }
@@ -160,8 +168,15 @@ internal fun PipVideo(
     // open (or the PIP is hidden) it is only paused, so it resumes from the same frame
     // instead of being released and reloaded. Its sound choice survives too.
     var isMuted by remember { mutableStateOf(false) }
-    val isSmallPipShown = !(isFullScreen && !fullScreenVideoUri.isNullOrEmpty()) && isAppVisible
+    val isSmallPipShown =
+        !(isFullScreen && !fullScreenVideoUri.isNullOrEmpty()) && isAppVisible && !pendingExpand
     val pipPlayer = player(videoUri, !isMuted, active = isSmallPipShown)
+    // Back from fullscreen, the small video restarts from the beginning (fullscreen
+    // always opens on a fresh player, so it starts at 0 too).
+    LaunchedEffect(isFullScreen) {
+        if (!isFullScreen) pipPlayer.seekTo(0)
+        if (!pendingExpand) onFullScreenChange(isFullScreen)
+    }
 
     when {
         isFullScreen && !fullScreenVideoUri.isNullOrEmpty() ->
@@ -234,8 +249,13 @@ internal fun PipVideo(
                 content = {
                     val screenWidth = constraints.maxWidth.toFloat()
                     val screenHeight = constraints.maxHeight.toFloat()
-                    when (isInitialized) {
-                        true -> Card(
+                    when {
+                        isInitialized && pendingExpand -> LaunchedEffect(Unit) {
+                            pendingExpand = false
+                            isFullScreen = true
+                        }
+
+                        isInitialized -> Card(
                             modifier = Modifier
                                 .offset {
                                     IntOffset(
