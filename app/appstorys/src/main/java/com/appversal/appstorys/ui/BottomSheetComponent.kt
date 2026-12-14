@@ -17,9 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,6 +51,7 @@ import com.appversal.appstorys.api.BottomSheetElement
 import com.appversal.appstorys.api.TextStyling
 import com.appversal.appstorys.ui.common_components.CommonText
 import com.appversal.appstorys.ui.common_components.CrossButton
+import com.appversal.appstorys.ui.common_components.InPageBottomSheet
 import com.appversal.appstorys.ui.common_components.createCrossButtonConfig
 import com.appversal.appstorys.utils.asInt
 import com.appversal.appstorys.utils.isGifUrl
@@ -71,7 +69,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import coil.size.Dimension
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BottomSheetComponent(
     onClick: (String?) -> Unit = { _ -> },
@@ -83,26 +80,13 @@ internal fun BottomSheetComponent(
 
     var imageActive by remember(imageElement) { mutableStateOf(imageElement == null) }
 
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-    )
-
-    LaunchedEffect(imageActive) {
-        if (imageActive) {
-            sheetState.show()
-        } else {
-            sheetState.hide()
-        }
-    }
-
     // Parse corner radius - now it's a CornerRadius object
     val topLeftRadius = (bottomSheetDetails.cornerRadius?.topLeft ?: 16).dp
     val topRightRadius = (bottomSheetDetails.cornerRadius?.topRight ?: 16).dp
 
+    // Every media branch (image, GIF, Lottie) reports here; the sheet and its ✕ wait for it.
     val onImageState = remember {
-        { state: AsyncImagePainter.State ->
-            imageActive = state is AsyncImagePainter.State.Success
-        }
+        { loaded: Boolean -> imageActive = loaded }
     }
 
     // Parse backdrop color and opacity from backend
@@ -115,14 +99,12 @@ internal fun BottomSheetComponent(
     val backdropOpacity = (bottomSheetDetails.backdropOpacity?.asInt(50)?.toFloat() ?: 50f) / 100f
 
 
-    ModalBottomSheet(
+    // In the host window, not a ModalBottomSheet window, so campaigns above it in the z-order
+    // (milestone, scratch card, spin wheel, modal) cover it whichever opens first.
+    InPageBottomSheet(
         onDismissRequest = onDismissRequest,
-        shape = RoundedCornerShape(0.dp), // disable sheet clipping
-        containerColor = Color.Transparent, // Use backend background color (transparent for imageOnly)
         scrimColor = backdropColor.copy(alpha = backdropOpacity), // Apply backdrop with opacity
-        dragHandle = null,
-        sheetState = sheetState,
-        windowInsets = WindowInsets(0, 0, 0, 0), // insets applied on the content Box
+        show = imageActive, // slides up once the media has loaded
         content = {
             Box(
                 modifier = Modifier
@@ -277,7 +259,7 @@ internal fun BottomSheetComponent(
 private fun ImageElement(
     element: BottomSheetElement,
     onClick: (String?) -> Unit = { _ -> },
-    onState: (AsyncImagePainter.State) -> Unit = { _ -> }
+    onState: (loaded: Boolean) -> Unit = { _ -> }
 ) {
     val paddingLeft = element.paddingLeft?.dp ?: 0.dp
     val paddingRight = element.paddingRight?.dp ?: 0.dp
@@ -317,6 +299,9 @@ private fun ImageElement(
                         null
                     }
                 }
+                LaunchedEffect(composition) {
+                    if (composition != null) onState(true)
+                }
                 LottieAnimation(
                     composition = composition,
                     iterations = LottieConstants.IterateForever,
@@ -355,7 +340,8 @@ private fun ImageElement(
                         .crossfade(true)
                         .apply { size(coil.size.Size.ORIGINAL) }
                         .build(),
-                    imageLoader = imageLoader
+                    imageLoader = imageLoader,
+                    onState = { onState(it is AsyncImagePainter.State.Success) }
                 )
 
                 Image(
@@ -384,7 +370,7 @@ private fun ImageElement(
                             .size(coil.size.Size(Dimension.Pixels(widthPx), Dimension.Undefined))
                             .crossfade(true)
                             .build(),
-                        onState = onState
+                        onState = { onState(it is AsyncImagePainter.State.Success) }
                     ),
                     contentDescription = "Image",
                     modifier = Modifier
@@ -406,15 +392,13 @@ private fun ImageElement(
 
 @Composable
 private fun BodyElement(element: BottomSheetElement) {
-    val paddingLeft = element.marginLeft?.dp ?: 0.dp
-    val paddingRight = element.marginRight?.dp ?: 0.dp
-    val paddingTop = element.marginTop?.dp ?: 0.dp
-    val paddingBottom = element.marginBottom?.dp ?: 0.dp
-
-    // Add default padding if all margins are 0 to make text visible
-    val hasZeroMargins =
-        paddingLeft == 0.dp && paddingRight == 0.dp && paddingTop == 0.dp && paddingBottom == 0.dp
-    val defaultPadding = if (hasZeroMargins) 12.dp else 0.dp
+    // The dashboard only has a margin for the text body (marginTop/Left/Right/Bottom), no
+    // padding. It used to add a hidden 12dp on every side whenever all four were 0, so a
+    // margin of 0 could never be 0.
+    val marginLeft = element.marginLeft?.dp ?: 0.dp
+    val marginRight = element.marginRight?.dp ?: 0.dp
+    val marginTop = element.marginTop?.dp ?: 0.dp
+    val marginBottom = element.marginBottom?.dp ?: 0.dp
 
     val alignment = when (element.alignment) {
         "left" -> Alignment.Start
@@ -438,10 +422,10 @@ private fun BodyElement(element: BottomSheetElement) {
                 }
             )
             .padding(
-                start = paddingLeft + defaultPadding,
-                end = paddingRight + defaultPadding,
-                top = paddingTop + defaultPadding,
-                bottom = paddingBottom + defaultPadding
+                start = marginLeft,
+                end = marginRight,
+                top = marginTop,
+                bottom = marginBottom
             ),
         horizontalAlignment = alignment,
         content = {

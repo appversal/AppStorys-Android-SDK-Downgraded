@@ -73,7 +73,8 @@ data class IdentifyPositionsRequest(
 data class WidgetSlotFrame(
     val y: Int,
     val screenWidth: Int,
-    val screenHeight: Int
+    val screenHeight: Int,
+    val nav_bar_height: Int
 )
 
 @Keep
@@ -2049,7 +2050,8 @@ data class ModalTextStyling(
     val fontStyle: String? = null,
     val size: Int? = null,
     val fontSize: Int? = null,  // Alternate field name
-    val fontDecoration: List<String>? = null  // Support bold, italic, underline
+    val fontDecoration: List<String>? = null,  // Support bold, italic, underline
+    val margin: CommonMargins? = null  // dashboard {top,right,bottom,left}
 )
 
 @Serializable

@@ -3,6 +3,21 @@ package com.appversal.appstorys.ui.stories
 import android.annotation.SuppressLint
 import android.util.Log
 import android.view.ViewGroup
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.ime
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.zIndex
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -44,6 +59,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -134,6 +151,7 @@ import kotlinx.coroutines.launch
  * Header overlay (progress bar, cross/share/mute) is drawn on top of all of
  * this by the parent composable — unchanged from the original implementation.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @SuppressLint("UnusedBoxWithConstraintsScope")
 @UnstableApi
 @Composable
@@ -160,11 +178,15 @@ internal fun StorySlideForeground(
     val content = slide.content ?: return
     val styling = slide.styling
     val density = LocalDensity.current
+    // Window-space top of the slide: the upper edge of the free space an input
+    // interaction is centred in when the keyboard opens.
+    var rootTopPx by remember { mutableFloatStateOf(0f) }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .clipToBounds()
+            .onGloballyPositioned { rootTopPx = it.positionInWindow().y }
     ) {
         val maxWidthPx = with(density) { maxWidth.toPx() }
         val maxHeightPx = with(density) { maxHeight.toPx() }
@@ -240,7 +262,57 @@ internal fun StorySlideForeground(
         }
 
         // -------- INTERACTIONS --------
-        slide.interactions.orEmpty().forEach { interaction ->
+        // While a text-entry interaction (INPUT / RATING comment) has focus: a subtle
+        // dim covers the rest of the slide (like Instagram's question reply) and that
+        // interaction is lifted above the keyboard wherever the studio placed it.
+        // Index of the focused interaction, null when none has focus.
+        var focusedInteraction by remember { mutableStateOf<Int?>(null) }
+        val focusManager = LocalFocusManager.current
+        val keyboardController = LocalSoftwareKeyboardController.current
+        val rootView = LocalView.current
+        val imeInsets = WindowInsets.ime
+        val imeTarget = WindowInsets.imeAnimationTarget
+        val scrimAlpha = animateFloatAsState(
+            targetValue = if (focusedInteraction != null) 0.4f else 0f,
+            animationSpec = tween(200),
+            label = "inputScrim"
+        )
+
+        // Keyboard dismissed with Back (focus would otherwise linger, leaving the dim
+        // up): drop focus once the IME has been seen and then goes away.
+        LaunchedEffect(focusedInteraction) {
+            if (focusedInteraction == null) return@LaunchedEffect
+            var keyboardSeen = false
+            snapshotFlow { imeInsets.getBottom(density) }.collect { bottom ->
+                if (bottom > 0) keyboardSeen = true
+                else if (keyboardSeen) focusManager.clearFocus()
+            }
+        }
+
+        // Dim layer: above every other element, below the focused interaction.
+        // Alpha is read in the layer block so the fade never recomposes the slide.
+        // The click handler is attached ONLY while a field has focus (tap outside =
+        // dismiss). Even `clickable(enabled = false)` can still consume the tap, and
+        // this layer covers the whole slide, so it would swallow the story's
+        // tap-left/right navigation and hold-to-pause gestures the rest of the time.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(1f)
+                .graphicsLayer { alpha = scrimAlpha.value }
+                .background(Color.Black)
+                .then(
+                    if (focusedInteraction != null) Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        keyboardController?.hide()
+                        focusManager.clearFocus()
+                    } else Modifier
+                )
+        )
+
+        slide.interactions.orEmpty().forEachIndexed { idx, interaction ->
             val s = interaction.styling
             val posObj = jsonObjectOrNull(s?.get("position"))
             val szObj = jsonObjectOrNull(s?.get("size"))
@@ -265,9 +337,58 @@ internal fun StorySlideForeground(
                 )
             }
 
+            // Flip, like every other studio element. Interactions never applied it, so
+            // a horizontally/vertically flipped poll/quiz/etc. always drew unflipped.
+            // Studio ships it as { horizontal, vertical } on most elements but as a
+            // string ("horizontal", "vertical", "horizontal vertical") on some, so
+            // both shapes are read.
+            val flipEl = s?.get("flip")
+            val flipObj = jsonObjectOrNull(flipEl)
+            val flipStr = (flipEl as? kotlinx.serialization.json.JsonPrimitive)
+                ?.takeIf { it.isString }?.content?.lowercase().orEmpty()
+            val flipH = (flipObj?.get("horizontal") as? kotlinx.serialization.json.JsonPrimitive)
+                ?.content == "true" || flipStr.contains("horizontal")
+            val flipV = (flipObj?.get("vertical") as? kotlinx.serialization.json.JsonPrimitive)
+                ?.content == "true" || flipStr.contains("vertical")
+
+            // Window-space bounds of this interaction's un-moved box (measured before
+            // the move below, so the move never feeds back into the measurement).
+            var layoutTopPx by remember { mutableFloatStateOf(0f) }
+            var layoutHeightPx by remember { mutableFloatStateOf(0f) }
+            val isFocused = focusedInteraction == idx
+
+            // While focused, glide ONLY this interaction to the vertical centre of the
+            // space above the keyboard (like Instagram / iOS); the rest of the story
+            // stays put under the dim. imeAnimationTarget is the keyboard's final
+            // height, known the moment it starts opening, so this is one smooth
+            // animation rather than tracking the keyboard frame by frame.
+            val keyboardPx = imeTarget.getBottom(density)
+            val moveTarget = if (isFocused && keyboardPx > 0) {
+                val keyboardTop = (rootView.rootView.height - keyboardPx).toFloat()
+                val toCentre =
+                    (rootTopPx + keyboardTop) / 2f - (layoutTopPx + layoutHeightPx / 2f)
+                // A sticker taller than the free space must not end up under the keyboard.
+                minOf(
+                    toCentre,
+                    keyboardTop - with(density) { 12.dp.toPx() } - (layoutTopPx + layoutHeightPx)
+                )
+            } else 0f
+            val moveY = animateFloatAsState(
+                targetValue = moveTarget,
+                animationSpec = tween(280, easing = FastOutSlowInEasing),
+                label = "inputMove"
+            )
+
             Box(
                 modifier = Modifier
                     .canvaPlace(scope, posX, posY, szW, szH)
+                    .zIndex(if (isFocused) 2f else 0f)
+                    .onGloballyPositioned {
+                        layoutTopPx = it.positionInWindow().y
+                        layoutHeightPx = it.size.height.toFloat()
+                    }
+                    .graphicsLayer { translationY = moveY.value }
+                    .scale(scaleX = if (flipH) -1f else 1f, scaleY = if (flipV) -1f else 1f)
                     .rotate(rotationVal)
                     .studioElementAnimation(
                         interactionAnimation,
@@ -279,7 +400,11 @@ internal fun StorySlideForeground(
                     interaction = interaction,
                     scope = scope,
                     onTrack = onTrack,
-                    onInputFocusChanged = onInputFocusChanged
+                    onInputFocusChanged = { focused ->
+                        if (focused) focusedInteraction = idx
+                        else if (focusedInteraction == idx) focusedInteraction = null
+                        onInputFocusChanged(focused)
+                    }
                 )
             }
         }
@@ -1160,15 +1285,14 @@ private fun ForegroundElement(
             val parsedPath = remember(el.svgPath) { el.svgPath?.let { parseSvgPathData(it) } }
             val fillColor = parseStoryColorElement(style?.color ?: el.fill)
             val strokeColor = parseStoryColorElement(style?.strokeColor ?: el.stroke)
-            // strokeWidth is a % of canva HEIGHT, like every other scalar (font size,
-            // border radius). Proof from the studio payload: 0.1667 / 0.0417 / 0.4167
-            // map to exactly 4 / 1 / 10 canva px against a 2400-tall canvas, but to
-            // 1.8 / 0.45 / 4.5 against its 1080 width. Measuring against width rendered
-            // every shape outline 2.22x too thin.
-            // Note `content.strokeWidth` is the authored value; `styling.strokeWidth`
-            // carries the same stroke divided by 24, so it must stay the fallback.
-            val strokeWidthDp = scope.heightPctDp(el.strokeWidth ?: style?.strokeWidth ?: 0f)
-            val strokeWidthPx = with(LocalDensity.current) { strokeWidthDp.toPx() }
+            // strokeWidth is a % of canva HEIGHT (0.1563 × 1920 = 3), but the studio
+            // draws that 3 in the path's own 0-100 units: its snapshot has
+            // stroke-width="3" inside scale(box/100), so the outline grows with the
+            // shape. `styling.strokeWidth` is the same value divided again by
+            // canvaHeight/100, so only `content.strokeWidth` is read.
+            val strokeUnits = with(LocalDensity.current) {
+                scope.heightPctDp(el.strokeWidth ?: 0f).toPx()
+            } / scope.scale
             val outlined = el.styleType.equals("outline", ignoreCase = true)
 
             if (parsedPath != null) {
@@ -1184,14 +1308,17 @@ private fun ForegroundElement(
                         if (!outlined && fillColor != null) {
                             drawPath(path = parsedPath, color = fillColor)
                         }
-                        if (strokeColor != null && strokeWidthPx > 0f) {
-                            // Undo the (possibly non-uniform) canvas scale so the stroke
-                            // keeps the requested on-screen thickness.
-                            val avgScale = ((sx + sy) / 2f).coerceAtLeast(0.0001f)
+                        if (strokeColor != null && strokeUnits > 0f) {
+                            // Drawn inside the viewBox scale on purpose: the stroke
+                            // stretches with the box exactly like the studio's SVG.
                             drawPath(
                                 path = parsedPath,
                                 color = strokeColor,
-                                style = Stroke(width = strokeWidthPx / avgScale)
+                                style = Stroke(
+                                    width = strokeUnits,
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
                             )
                         }
                     }

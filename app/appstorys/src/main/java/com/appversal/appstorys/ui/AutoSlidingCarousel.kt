@@ -9,9 +9,11 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
@@ -23,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
@@ -31,7 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -51,7 +52,9 @@ import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
 import com.airbnb.lottie.compose.rememberLottieComposition
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.appversal.appstorys.api.SoundToggle
@@ -74,36 +77,14 @@ internal fun AutoSlidingCarousel(
     pagerState: PagerState,
     itemsCount: Int,
     itemContent: @Composable (index: Int) -> Unit,
-    selectedColor: Color = Color.Black,
-    unSelectedColor: Color = Color.Gray,
-    selectedLength: Dp = 20.dp,
-    dotSize: Dp = 8.dp,
     width: Dp? = null,
     useDots: Boolean? = true
 ) {
-    val isDragged by pagerState.interactionSource.collectIsDraggedAsState()
-    if (autoScrollEnabled && !isDragged) {
-        LaunchedEffect(
-            key1 = Unit,
-            block = {
-                repeat(
-                    times = Int.MAX_VALUE,
-                    action = {
-                        delay(
-                            timeMillis = autoSlideDuration
-                        )
-                        pagerState.animateScrollToPage(
-                            page = (pagerState.currentPage + 1).mod(itemsCount)
-                        )
-                    }
-                )
-            }
-        )
-    }
+    val progress = rememberAutoSlideProgress(pagerState, autoSlideDuration, autoScrollEnabled)
 
-    Column(
+    Box(
         modifier = modifier.then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()),
-        horizontalAlignment = Alignment.CenterHorizontally
+        contentAlignment = Alignment.TopCenter
     ) {
         HorizontalPager(
             state = pagerState,
@@ -123,24 +104,64 @@ internal fun AutoSlidingCarousel(
                     bottomEnd = (widgetDetails.styling?.bottomRightRadius ?: 0).dp,
                 ),
             ) {
-                itemContent(page)
+                itemContent(page % itemsCount)
             }
         }
         if (itemsCount > 1 && useDots == true) {
-            Spacer(modifier = Modifier.height(12.dp))
-            DotsIndicator(
-                modifier = Modifier.padding(horizontal = 8.dp),
-                totalDots = itemsCount,
-                selectedIndex = if (isDragged) pagerState.currentPage else pagerState.targetPage,
-                dotSize = dotSize,
-                selectedColor = selectedColor,
-                unSelectedColor = unSelectedColor,
-                selectedLength = selectedLength
-            )
+            WidgetDots(pagerState, itemsCount, progress)
         }
     }
 }
 
+// Auto-advances the pager and returns the current slide's fill (0..1) for the dots loader.
+// The fill is the timer, so the two can't drift. Frame clock on purpose: a tween finishes
+// instantly when the device has animations off, and the slides would race.
+@Composable
+internal fun rememberAutoSlideProgress(
+    pagerState: PagerState,
+    durationMillis: Long,
+    enabled: Boolean = true
+): () -> Float {
+    val isDragged by pagerState.interactionSource.collectIsDraggedAsState()
+    var progress by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(pagerState, enabled, isDragged) {
+        progress = 0f
+        while (enabled && !isDragged && pagerState.pageCount > 1) {
+            val start = withFrameMillis { it }
+            while (progress < 1f) {
+                progress = withFrameMillis { (it - start).toFloat() / durationMillis }.coerceAtMost(1f)
+            }
+            progress = 0f
+            // Callers that loop pass a huge pageCount, so this is always one
+            // step forward; finite pagers wrap to 0.
+            pagerState.animateScrollToPage((pagerState.currentPage + 1) % pagerState.pageCount)
+        }
+    }
+
+    return { progress }
+}
+
+// The dots pill drawn inside the bottom of a widget's images.
+@Composable
+internal fun BoxScope.WidgetDots(pagerState: PagerState, itemsCount: Int, progress: () -> Float) {
+    val isDragged by pagerState.interactionSource.collectIsDraggedAsState()
+
+    DotsIndicator(
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = 8.dp)
+            .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        totalDots = itemsCount,
+        selectedIndex = (if (isDragged) pagerState.currentPage else pagerState.targetPage) % itemsCount,
+        selectedColor = Color.White,
+        unSelectedColor = Color.White.copy(alpha = 0.5f),
+        dotSize = 8.dp,
+        selectedLength = 22.dp,
+        progress = progress
+    )
+}
 
 @Composable
 internal fun DotsIndicator(
@@ -150,21 +171,25 @@ internal fun DotsIndicator(
     selectedColor: Color,
     unSelectedColor: Color,
     dotSize: Dp,
-    selectedLength: Dp
+    selectedLength: Dp,
+    progress: (() -> Float)? = null
 ) {
-    LazyRow(
+    // A plain Row, not a LazyRow: it takes no touches, so swipes and taps on dots drawn
+    // over an image still reach the image.
+    Row(
         modifier = modifier
             .wrapContentWidth()
             .wrapContentHeight()
     ) {
-        items(totalDots) { index ->
+        repeat(totalDots) { index ->
             PageIndicatorView(
                 isSelected = index == selectedIndex,
                 selectedColor = selectedColor,
                 defaultColor = unSelectedColor,
                 defaultRadius = dotSize,
                 selectedLength = selectedLength,
-                animationDurationInMillis = 300
+                animationDurationInMillis = 300,
+                progress = progress
             )
             if (index != totalDots - 1) {
                 Spacer(modifier = Modifier.padding(horizontal = 2.dp))
@@ -182,9 +207,11 @@ internal fun PageIndicatorView(
     selectedLength: Dp,
     animationDurationInMillis: Int,
     modifier: Modifier = Modifier,
+    progress: (() -> Float)? = null,
 ) {
+    // With a loader, the selected pill is an empty track that selectedColor fills.
     val color: Color by animateColorAsState(
-        targetValue = if (isSelected) {
+        targetValue = if (isSelected && progress == null) {
             selectedColor
         } else {
             defaultColor
@@ -223,6 +250,13 @@ internal fun PageIndicatorView(
                 y = defaultRadius.toPx(),
             ),
         )
+        if (isSelected && progress != null) {
+            drawRoundRect(
+                color = selectedColor,
+                size = Size(width = width.toPx() * progress(), height = defaultRadius.toPx()),
+                cornerRadius = CornerRadius(defaultRadius.toPx() / 2),
+            )
+        }
     }
 }
 

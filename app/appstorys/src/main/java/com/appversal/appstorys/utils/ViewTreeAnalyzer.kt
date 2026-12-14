@@ -20,6 +20,8 @@ import androidx.compose.ui.semantics.SemanticsOwner
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.getOrNull
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.appversal.appstorys.AppStorys.repository
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.encodeToString
@@ -307,6 +309,12 @@ internal object ViewTreeAnalyzer {
         }
     }
 
+    /** System navigation bar height in px; 0 when it is hidden or not at the bottom. */
+    fun getNavBarHeight(view: View): Int =
+        ViewCompat.getRootWindowInsets(view)
+            ?.getInsets(WindowInsetsCompat.Type.navigationBars())
+            ?.bottom ?: 0
+
     /**
      * Recursively analyzes a single View element and its children.
      * Reports coordinates relative to the application window.
@@ -348,6 +356,7 @@ internal object ViewTreeAnalyzer {
                     put("height", view.height)
                     put("screenWidth", screenWidth)
                     put("screenHeight", screenHeight)
+                    put("nav_bar_height", getNavBarHeight(activity.window.decorView))
                 })
             }
 

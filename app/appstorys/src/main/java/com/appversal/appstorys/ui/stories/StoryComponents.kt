@@ -9,6 +9,17 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -66,7 +77,6 @@ import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -373,7 +383,6 @@ internal fun StoryScreenContent(
     sendClickEvent: (Pair<StorySlide, String>) -> Unit,
     campaignId: String
 ) {
-    val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -714,11 +723,31 @@ internal fun StoryScreenContent(
         }
     }
 
+    // Material3's sheet wraps its content in imePadding(), so an open keyboard shrinks
+    // the sheet and the whole canvas re-fits smaller and higher. Keep measuring at the
+    // keyboard-closed height; the part behind the keyboard is simply clipped, and only
+    // the focused input interaction moves (see StorySlideForeground).
+    val ime = WindowInsets.ime
+    val closedHeight = remember(LocalConfiguration.current) { intArrayOf(0) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding() // keep canvas and background within the safe area
+            // Must stay after navigationBarsPadding: the IME consumes the nav inset, so
+            // outside it the canvas would grow by one nav bar while the keyboard is open.
+            .layout { measurable, constraints ->
+                closedHeight[0] =
+                    if (ime.getBottom(this) == 0) constraints.maxHeight
+                    else maxOf(closedHeight[0], constraints.maxHeight)
+                val placeable = measurable.measure(
+                    constraints.copy(minHeight = closedHeight[0], maxHeight = closedHeight[0])
+                )
+                layout(placeable.width, constraints.constrainHeight(placeable.height)) {
+                    placeable.place(0, 0)
+                }
+            }
             .pointerInput(storyGroup.id, slides.size, currentSlideIndex) {
                 var startPosition: Offset? = null
                 var startTime = 0L
@@ -975,6 +1004,47 @@ internal fun StoryScreenContent(
                     }
                 }
 
+                // ── Input-focus dim, OUTSIDE the canvas ──────────────────────────────
+                // StorySlideForeground dims everything inside the canvas box; on screens
+                // whose aspect differs from the canvas there are bars around it that
+                // dim can't reach. Cover just those bars (everything except the canvas
+                // rect), so each pixel is dimmed exactly once at the same strength.
+                val focusManager = LocalFocusManager.current
+                val keyboardController = LocalSoftwareKeyboardController.current
+                val barDim = animateFloatAsState(
+                    targetValue = if (isInputFocused) 0.4f else 0f,
+                    animationSpec = tween(200),
+                    label = "inputBarDim"
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawBehind {
+                            val l = (size.width - canvasW.toPx()) / 2f
+                            val t = (size.height - canvasH.toPx()) / 2f
+                            clipRect(
+                                left = l,
+                                top = t,
+                                right = size.width - l,
+                                bottom = size.height - t,
+                                clipOp = ClipOp.Difference
+                            ) {
+                                drawRect(Color.Black.copy(alpha = barDim.value))
+                            }
+                        }
+                        // Taps on the bars dismiss the keyboard instead of turning the page;
+                        // attached only while a field has focus (see StorySlideForeground).
+                        .then(
+                            if (isInputFocused) Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                            } else Modifier
+                        )
+                )
+
                 // ── Layer 3: Foreground canvas content ───────────────────────────────
                 // All studio elements (text, images, shapes, CTAs, interactions) are
                 // always positioned as percentages of the canvas, centred on screen.
@@ -989,15 +1059,9 @@ internal fun StoryScreenContent(
                     StorySlideForeground(
                         slide = currentSlide,
                         onCtaClick = { redirect ->
-                            if (!redirect.isNullOrEmpty()) {
-                                try {
-                                    uriHandler.openUri(redirect)
-                                } catch (e: Exception) {
-                                    Log.e("StoryScreen", "Failed to open CTA link: ${e.message}")
-                                }
-                            }
-                            sendEvent(Pair(currentSlide, "CLK"))
                             sendClickEvent(Pair(currentSlide, "clicked"))
+                            // A page name / deep link closes the story first, so the host screen shows
+                            AppStorys.handleNavigation(redirect, onClose = onDismiss, closeBeforeInAppLink = true)
                         },
                         muted = isMuted,
                         // Seconds into the slide, from the same progress the bar shows —
@@ -1060,13 +1124,9 @@ internal fun StoryScreenContent(
                                 text = currentSlide.buttonText ?: "",
                                 config = ctaButtonConfig,
                                 onClick = {
-                                    try {
-                                        uriHandler.openUri(currentSlide.link)
-                                    } catch (e: Exception) {
-                                        Log.e("StoryScreen", "Failed to open link: ${e.message}")
-                                    }
-                                    sendEvent(Pair(currentSlide, "CLK"))
                                     sendClickEvent(Pair(currentSlide, "clicked"))
+                                    // A page name / deep link closes the story first, so the host screen shows
+                                    AppStorys.handleNavigation(currentSlide.link, onClose = onDismiss, closeBeforeInAppLink = true)
                                 }
                             )
                         }
@@ -1330,6 +1390,10 @@ internal fun StoryScreenContent(
                                 CrossButton(
                                     config = crossButtonConfig,
                                     onClose = {
+                                        AppStorys.trackDismissed(
+                                            campaignId,
+                                            mapOf("story_slide" to (currentSlide.id ?: ""))
+                                        )
                                         scope.launch {
                                             sheetState.hide()
                                             onDismiss()
@@ -1379,7 +1443,11 @@ internal fun StoryScreenWrapper(
     ModalBottomSheet(
         modifier = Modifier.fillMaxSize(),
         shape = RectangleShape,
-        onDismissRequest = onDismiss,
+        // Swipe-down or back press
+        onDismissRequest = {
+            AppStorys.trackDismissed(campaignId)
+            onDismiss()
+        },
         sheetState = sheetState,
         containerColor = Color.Black,
         contentColor = Color.White,

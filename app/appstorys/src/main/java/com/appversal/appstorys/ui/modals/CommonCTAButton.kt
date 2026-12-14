@@ -1,5 +1,7 @@
 package com.appversal.appstorys.ui.modals
 
+import com.appversal.appstorys.AppStorys
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,7 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -21,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.appversal.appstorys.api.ModalCta
@@ -166,7 +169,7 @@ private fun RowScope.ModalCTAButtonInRow(
                 else -> Modifier.wrapContentWidth()
             }
         )
-        .height(config.height)
+        .heightIn(min = config.height)
         .background(config.backgroundColor, cornerRadius)
         .then(
             if (config.borderWidth.value > 0f) {
@@ -181,6 +184,7 @@ private fun RowScope.ModalCTAButtonInRow(
             indication = null,
             onClick = onClick
         )
+        .padding(horizontal = 8.dp, vertical = 4.dp)
 
     // Row as the button - centers content horizontally and vertically
     Row(
@@ -191,7 +195,8 @@ private fun RowScope.ModalCTAButtonInRow(
         CommonText(
             modifier = Modifier.fillMaxWidth(),
             text = config.text,
-            maxLines = 1,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             styling = TextStyling(
                 color = config.textColor,
                 fontSize = config.textSize,
@@ -250,7 +255,7 @@ fun ModalCTAButton(
                         else -> Modifier.wrapContentWidth()
                     }
                 )
-                .height(config.height)
+                .heightIn(min = config.height)
                 .background(config.backgroundColor, cornerRadius)
                 .then(
                     if (config.borderWidth.value > 0f) {
@@ -264,14 +269,16 @@ fun ModalCTAButton(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onClick
-                ),
+                )
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
             CommonText(
                 modifier = Modifier.fillMaxWidth(),
                 text = config.text,
-                maxLines = 1,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 styling = TextStyling(
                     color = config.textColor,
                     fontSize = config.textSize,
@@ -358,8 +365,7 @@ fun ModalCtaList(
             createModalCTAButtonConfig(
                 text = it.text!!,
                 styling = it.styling,
-                redirectionUrl = it.redirection?.url?.ifBlank { null }
-                    ?: it.redirection?.value?.ifBlank { null }
+                redirectionUrl = AppStorys.buildRedirectLink(it.redirection)
             )
         }
     if (configs.isEmpty()) return false

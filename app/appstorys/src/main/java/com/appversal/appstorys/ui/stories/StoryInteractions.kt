@@ -76,6 +76,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
@@ -281,17 +283,16 @@ private fun JsonObject?.borderRadiusDp(
 // model already used for viewed-story tracking (SharedPreferences), so it survives
 // process death and full app restarts, not just recomposition or navigation.
 /**
- * The studio's option-corner slider. `optionRadius` is NOT a length: it is
- * `(cornerRadius / optionHeight) * size.height`, i.e. the corner as a fraction of the
- * option's own height (0.5 = full pill) folded into the sticker's height %. Reading it
- * as canvas px made every value above ~0.1 render as a full pill. Verified 1:1 against
- * the studio's snapshots for POLL, QUIZ and INPUT on 1920 / 2400 / 2868-tall canvases.
+ * The studio's option-corner slider runs 0–100, where 100 = full pill, so the corner is
+ * `optionRadius / 2` percent of the option's rendered height (matches the studio's own
+ * snapshots for poll, quiz, input and media quiz). The height is only known on device.
  */
-private fun JsonObject?.optionCornerShape(fallback: Shape): Shape {
-    val r = this.float("optionRadius") ?: return fallback
-    val hPct = this.obj("size").float("height")?.takeIf { it > 0f } ?: return fallback
-    return RoundedCornerShape(percent = (r / hPct * 100f).roundToInt().coerceIn(0, 50))
-}
+private fun JsonObject?.optionRadiusPercent(): Float? =
+    this.float("optionRadius")?.let { it.coerceIn(0f, 100f) / 2f }
+
+// A percent corner resolves against the shorter side, i.e. the option's height.
+private fun JsonObject?.optionCornerShape(fallback: Shape): Shape =
+    optionRadiusPercent()?.let { RoundedCornerShape(percent = it.roundToInt()) } ?: fallback
 
 private const val INTERACTION_RESPONSES_PREFS = "AppStoryInteractionResponses"
 
@@ -531,7 +532,9 @@ internal fun StoryInteractionRenderer(
             )
             "QUIZ" -> QuizInteraction(interaction.id, config, styling, scope, onTrack)
             "MEDIA_QUIZ" -> MediaQuizInteraction(interaction.id, config, styling, scope, onTrack)
-            "RATING" -> RatingInteraction(interaction.id, config, styling, scope, onTrack)
+            "RATING" -> RatingInteraction(
+                interaction.id, config, styling, scope, onTrack, onInputFocusChanged
+            )
             "REACTION" -> ReactionInteraction(
                 interaction.id, config, styling, interaction.analytics, scope, onTrack
             )
@@ -1648,6 +1651,7 @@ private fun MediaQuizInteraction(
     val context = LocalContext.current
     var selected by remember(id) { mutableStateOf(loadInteractionResponse(context, id)) }
     val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
 
     // Chunk options into rows
     val rows = options.chunked(columns)
@@ -1658,7 +1662,7 @@ private fun MediaQuizInteraction(
     // measured width/height below.
     val spacingRatio = 0.1f   // gap between tiles, as a fraction of tile size
     val labelGapRatio = 0.06f   // image → label gap, as a fraction of tile size
-    val labelFontRatio = 0.15f   // label font size, as a fraction of tile size
+    val labelFontRatio = 0.1f   // label font size, as a fraction of tile size (also drives the number chip)
 
     // BoxWithConstraints captures this interaction's own measured width/height. Tile
     // size is solved so the grid fits BOTH the row width (columns × tile) and the
@@ -1680,10 +1684,44 @@ private fun MediaQuizInteraction(
         val qHPad = w * 0.06f
         val qVPad = w * 0.06f
         val questionFontByWidth = w * 0.07f
-        val questionFontByHeight =
-            if (hasQuestion) ((h * 0.25f) - qVPad * 2) / 1.3f else questionFontByWidth
-        val questionSize = minOf(questionFontByWidth, questionFontByHeight).coerceAtLeast(0.dp)
-        val headerHeight = if (hasQuestion) qVPad * 2 + questionSize * 1.3f else 0.dp
+        val questionMaxWidthPx = with(density) { (w - qHPad * 2).roundToPx() }
+
+        // The header used to be sized as if the question were always ONE line
+        // (questionSize * 1.3) and the text had no line height of its own, so a wrapped
+        // question drew its second line over the first. Measure the question with the
+        // same line height it is drawn with, and shrink the font until the wrapped
+        // header fits in the quarter of the box it may claim.
+        fun measureQuestionHeight(size: Dp): Dp {
+            if (!hasQuestion || size <= 0.dp || questionMaxWidthPx <= 0) return 0.dp
+            val layout = textMeasurer.measure(
+                text = AnnotatedString(question),
+                style = TextStyle(
+                    fontSize = with(density) { size.toSp() },
+                    lineHeight = with(density) { (size * 1.25f).toSp() },
+                    fontFamily = questionFontFamily,
+                    fontWeight = questionFontStyle.fontWeight,
+                    fontStyle = questionFontStyle.fontStyle
+                ),
+                softWrap = true,
+                constraints = Constraints(maxWidth = questionMaxWidthPx)
+            )
+            return with(density) { layout.size.height.toDp() }
+        }
+
+        val questionSize = run {
+            var size = if (hasQuestion) questionFontByWidth else 0.dp
+            var guard = 0
+            while (
+                hasQuestion && size > 6.dp && guard < 30 &&
+                measureQuestionHeight(size) + qVPad * 2 > h * 0.25f
+            ) {
+                size *= 0.92f
+                guard++
+            }
+            size.coerceAtLeast(0.dp)
+        }
+        val headerHeight =
+            if (hasQuestion) qVPad * 2 + measureQuestionHeight(questionSize) else 0.dp
 
         val availableRowW = (w - gridPadding * 2).coerceAtLeast(0.dp)
         val availableGridH = (h - headerHeight - gridPadding * 2).coerceAtLeast(0.dp)
@@ -1697,7 +1735,7 @@ private fun MediaQuizInteraction(
         val tileSizeByHeight = unitFitToSpace(
             available = availableGridH,
             count = rowCount,
-            itemRatio = 1f + labelGapRatio + labelFontRatio * 1.3f,
+            itemRatio = 1f + labelGapRatio + labelFontRatio * 1.4f,
             gapRatio = spacingRatio
         )
         val tileSize = minOf(tileSizeByWidth, tileSizeByHeight)
@@ -1705,11 +1743,9 @@ private fun MediaQuizInteraction(
         val tileSpacing = tileSize * spacingRatio
         val labelSpacing = tileSize * labelGapRatio
         val labelSize = tileSize * labelFontRatio
-        val imageRadius = styling.borderRadiusDp(
-            scope,
-            fallback = tileSize * 0.16f,
-            key = "optionRadius"
-        )
+        // Tiles are square, so the tile size is the option height.
+        val imageRadius = styling.optionRadiusPercent()?.let { tileSize * (it / 100f) }
+            ?: (tileSize * 0.16f)
         val selectedBorderWidth = tileSize * 0.025f
 
         Column(
@@ -1731,6 +1767,7 @@ private fun MediaQuizInteraction(
                         text = question,
                         color = questionColor,
                         fontSizeSp = with(density) { questionSize.toSp() },
+                        lineHeight = with(density) { (questionSize * 1.25f).toSp() },
                         fontFamily = questionFontFamily,
                         fontWeight = questionFontStyle.fontWeight,
                         fontStyle = questionFontStyle.fontStyle,
@@ -1771,10 +1808,28 @@ private fun MediaQuizInteraction(
 
                                 else -> imageBorderColor
                             }
-                            val borderWidth = if (showBorder) selectedBorderWidth else 2.dp
+                            // Every dimension below is a fraction of tileSize, so the tile,
+                            // its ring, the status badge and the number chip all scale
+                            // together with the interaction's size.
+                            val borderWidth = if (showBorder) selectedBorderWidth else tileSize * 0.015f
+                            // Soft outer ring around a revealed tile (green / red glow).
+                            val ringWidth = tileSize * 0.03f
+                            // Only a tile drawn inside the ring is inset; without the ring
+                            // it IS the outer edge and takes the full radius.
+                            val innerRadius =
+                                if (showBorder) (imageRadius - ringWidth).coerceAtLeast(0.dp)
+                                else imageRadius
+                            val badgeSize = tileSize * 0.2f
+                            val numberSize = labelSize * 1.35f
+                            // After answering, grey out every tile the user did not pick.
+                            // The revealed correct answer stays in colour so the green
+                            // border still reads.
+                            val dimmed = selected != null && !isSelected && opt.id != correctId
 
                             Column(
-                                modifier = Modifier.width(tileSize),
+                                modifier = Modifier
+                                    .width(tileSize)
+                                    .graphicsLayer { alpha = if (dimmed) 0.4f else 1f },
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(labelSpacing)
                             ) {
@@ -1782,61 +1837,115 @@ private fun MediaQuizInteraction(
                                 // actually shrinks when the grid is height-constrained, not
                                 // just width-constrained — this is what keeps many rows from
                                 // overflowing a short box.
-                                Box(
-                                    modifier = Modifier
-                                        .size(tileSize)
-                                        .border(
-                                            borderWidth,
-                                            borderColor,
-                                            RoundedCornerShape(imageRadius)
-                                        )
-                                        .clip(RoundedCornerShape(imageRadius))
-                                        .background(Color(0xFFF3F4F6))
-                                        .clickable(
-                                            enabled = selected == null,
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) {
-                                            selected = opt.id
-                                            saveInteractionResponse(context, id, opt.id)
-                                            onTrack(
-                                                "clicked", mapOf(
-                                                    "interaction_type" to "media_quiz",
-                                                    "interaction_id" to (id ?: ""),
-                                                    "selected_option" to opt.id
+                                // Outer Box is not clipped so the status badge can overhang
+                                // the tile's top-right corner.
+                                Box(modifier = Modifier.size(tileSize)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .then(
+                                                if (showBorder) Modifier
+                                                    .border(
+                                                        ringWidth,
+                                                        borderColor.copy(alpha = 0.3f),
+                                                        RoundedCornerShape(imageRadius)
+                                                    )
+                                                    .padding(ringWidth)
+                                                else Modifier
+                                            )
+                                            .border(
+                                                borderWidth,
+                                                borderColor,
+                                                RoundedCornerShape(innerRadius)
+                                            )
+                                            .clip(RoundedCornerShape(innerRadius))
+                                            .background(Color(0xFFF3F4F6))
+                                            .clickable(
+                                                enabled = selected == null,
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) {
+                                                selected = opt.id
+                                                saveInteractionResponse(context, id, opt.id)
+                                                onTrack(
+                                                    "clicked", mapOf(
+                                                        "interaction_type" to "media_quiz",
+                                                        "interaction_id" to (id ?: ""),
+                                                        "selected_option" to opt.id
+                                                    )
                                                 )
+                                            }
+                                    ) {
+                                        if (!opt.image.isNullOrEmpty()) {
+                                            androidx.compose.foundation.Image(
+                                                painter = rememberAsyncImagePainter(opt.image),
+                                                contentDescription = null,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(borderWidth)
+                                                    .clip(
+                                                        RoundedCornerShape(
+                                                            (innerRadius - borderWidth)
+                                                                .coerceAtLeast(0.dp)
+                                                        )
+                                                    ),
+                                                contentScale = ContentScale.Crop,
+                                                colorFilter = if (dimmed) {
+                                                    ColorFilter.colorMatrix(
+                                                        ColorMatrix().apply { setToSaturation(0f) }
+                                                    )
+                                                } else null
                                             )
                                         }
-                                ) {
-                                    if (!opt.image.isNullOrEmpty()) {
-                                        androidx.compose.foundation.Image(
-                                            painter = rememberAsyncImagePainter(opt.image),
-                                            contentDescription = null,
+                                    }
+                                    // ✓ on the correct tile, ✕ on a wrongly picked one.
+                                    if (showBorder) {
+                                        QuizStatusBadge(
+                                            diameter = badgeSize,
+                                            color = borderColor,
+                                            correct = opt.id == correctId,
                                             modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(borderWidth)
-                                                .clip(
-                                                    RoundedCornerShape(
-                                                        (imageRadius - borderWidth)
-                                                            .coerceAtLeast(0.dp)
-                                                    )
-                                                ),
-                                            contentScale = ContentScale.Crop
+                                                .align(Alignment.TopEnd)
+                                                .offset(x = badgeSize * 0.25f, y = -badgeSize * 0.25f)
                                         )
                                     }
                                 }
-                                // Label + optional ✓
-                                BasicTextWrap(
-                                    text = opt.label,
-                                    color = labelColor,
-                                    fontSizeSp = with(density) { labelSize.toSp() },
-                                    fontFamily = labelFontFamily,
-                                    fontWeight = labelFontStyle.fontWeight,
-                                    fontStyle = labelFontStyle.fontStyle,
-                                    textDecoration = labelFontStyle.textDecoration,
-                                    align = labelFontStyle.textAlign ?: TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                // Numbered chip + label
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(
+                                        labelSize * 0.4f,
+                                        Alignment.CenterHorizontally
+                                    )
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(numberSize)
+                                            .background(labelColor, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        BasicTextWrap(
+                                            text = "${options.indexOf(opt) + 1}",
+                                            color = Color.White,
+                                            fontSizeSp = with(density) { (labelSize * 0.75f).toSp() },
+                                            fontWeight = FontWeight.Bold,
+                                            align = TextAlign.Center,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    BasicTextWrap(
+                                        text = opt.label,
+                                        color = labelColor,
+                                        fontSizeSp = with(density) { labelSize.toSp() },
+                                        fontFamily = labelFontFamily,
+                                        fontWeight = labelFontStyle.fontWeight,
+                                        fontStyle = labelFontStyle.fontStyle,
+                                        textDecoration = labelFontStyle.textDecoration,
+                                        align = labelFontStyle.textAlign ?: TextAlign.Center,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                }
                             }
                         }
                         // Fill empty slots in the last row so tile columns stay aligned
@@ -1857,6 +1966,42 @@ private data class MediaQuizOptionData(
     val correct: Boolean
 )
 
+/** White-ringed round badge with a ✓ (correct) or ✕ (wrong) drawn at [diameter] scale. */
+@Composable
+private fun QuizStatusBadge(
+    diameter: Dp,
+    color: Color,
+    correct: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Canvas(
+        modifier = modifier
+            .size(diameter)
+            .background(Color.White, CircleShape)
+            .padding(diameter * 0.08f)
+            .background(color, CircleShape)
+    ) {
+        val s = this.size.minDimension
+        val mark = Path().apply {
+            if (correct) {
+                moveTo(s * 0.27f, s * 0.52f)
+                lineTo(s * 0.43f, s * 0.68f)
+                lineTo(s * 0.74f, s * 0.33f)
+            } else {
+                moveTo(s * 0.3f, s * 0.3f)
+                lineTo(s * 0.7f, s * 0.7f)
+                moveTo(s * 0.7f, s * 0.3f)
+                lineTo(s * 0.3f, s * 0.7f)
+            }
+        }
+        drawPath(
+            mark,
+            Color.White,
+            style = Stroke(width = s * 0.12f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+}
+
 // ============================================================
 // RATING
 // ============================================================
@@ -1873,7 +2018,9 @@ private fun RatingInteraction(
     config: JsonObject?,
     styling: JsonObject?,
     scope: StoryCanvaScope,
-    onTrack: (event: String, metadata: Map<String, Any>) -> Unit
+    onTrack: (event: String, metadata: Map<String, Any>) -> Unit,
+    // Same hook the Input sticker uses to pause the story while it is being used.
+    onInputFocusChanged: (focused: Boolean) -> Unit
 ) {
     val title = config.str("title") ?: ""
     val emoji = config.str("emoji") ?: "⭐"
@@ -2113,20 +2260,30 @@ private fun RatingInteraction(
                                         val down = awaitFirstDown(requireUnconsumed = false)
                                         // Consume so the story pager can't steal the swipe.
                                         down.consume()
-                                        rating = ratingAt(down.position.x)
+                                        // Consuming the press hides it from the story's own
+                                        // hold-to-pause detector (it ignores consumed downs),
+                                        // so the slide timer kept running mid-drag. Pause it
+                                        // here for the length of the gesture instead.
+                                        onInputFocusChanged(true)
+                                        try {
+                                            rating = ratingAt(down.position.x)
 
-                                        // Hold → scrub (onHorizontalDragUpdate).
-                                        while (true) {
-                                            val change = awaitPointerEvent()
-                                                .changes.firstOrNull { it.id == down.id } ?: break
-                                            if (!change.pressed) {
-                                                change.consume()
-                                                break
+                                            // Hold → scrub (onHorizontalDragUpdate).
+                                            while (true) {
+                                                val change = awaitPointerEvent()
+                                                    .changes.firstOrNull { it.id == down.id } ?: break
+                                                if (!change.pressed) {
+                                                    change.consume()
+                                                    break
+                                                }
+                                                if (change.positionChanged()) {
+                                                    rating = ratingAt(change.position.x)
+                                                    change.consume()
+                                                }
                                             }
-                                            if (change.positionChanged()) {
-                                                rating = ratingAt(change.position.x)
-                                                change.consume()
-                                            }
+                                        } finally {
+                                            // Also runs if the gesture is cancelled.
+                                            onInputFocusChanged(false)
                                         }
 
                                         // Release → commit exactly once (onTapUp / onDragEnd).
@@ -2334,7 +2491,8 @@ private fun ReactionInteraction(
     // the studio design) before white, instead of jumping straight to hardcoded
     // white whenever no separate bubbleBgColor is sent.
     val bubbleBg = styling.color("bubbleBgColor") ?: styling.color("background") ?: Color.White
-    val bubbleBorder = styling.color("bubbleBorderColor") ?: Color(0xFFE5E7EB)
+    // No border unless Studio sends one (was a default light-grey outline on every bubble).
+    val bubbleBorder = styling.color("bubbleBorderColor")
     val countColor = styling.color("countColor") ?: Color(0xFF374151)
 
     val context = LocalContext.current
@@ -2449,11 +2607,15 @@ private fun ReactionInteraction(
                             .graphicsLayer { alpha = animatedBubbleAlpha }
                             .clip(bubbleShape)
                             .background(if (isDimmed) bubbleBg.copy(alpha = 0.22f) else bubbleBg)
-                            .border(
-                                2.dp,
-                                if (isDimmed) bubbleBorder.copy(alpha = 0.22f) else bubbleBorder,
-                                bubbleShape
-                            )
+                            .let { m ->
+                                if (bubbleBorder != null) {
+                                    m.border(
+                                        2.dp,
+                                        if (isDimmed) bubbleBorder.copy(alpha = 0.22f) else bubbleBorder,
+                                        bubbleShape
+                                    )
+                                } else m
+                            }
                             .onGloballyPositioned { bubbleCoordinates[key] = it }
                             .clickable(
                                 enabled = picked == null,
@@ -2578,6 +2740,9 @@ private fun CountdownInteraction(
             0xFF1F2937
         )
     val labelColor = styling.color("labelColor") ?: Color(0xFF9CA3AF)
+    // No border unless Studio sends one. A hardcoded light-grey 2dp border used to
+    // be drawn on every countdown, showing up as a white outline whatever the design.
+    val borderColor = styling.color("borderColor")
     val titleFontStyle = styling.obj("titleFont").toFontStyle(FontWeight(800))
     val titleFontFamily = rememberInteractionFontFamily(
         titleFontStyle.fontFamily, titleFontStyle.fontWeight, titleFontStyle.fontStyle
@@ -2688,7 +2853,11 @@ private fun CountdownInteraction(
                 .fillMaxSize()
                 .clip(RoundedCornerShape(containerRadius))
                 .background(if (transparent) Color.Transparent else bg)
-                .border(2.dp, Color(0xFFE5E7EB), RoundedCornerShape(containerRadius))
+                .let { m ->
+                    if (borderColor != null) {
+                        m.border(2.dp, borderColor, RoundedCornerShape(containerRadius))
+                    } else m
+                }
                 .padding(padding)
         ) {
             Column(
@@ -3253,6 +3422,7 @@ private fun InputInteraction(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
 
     val hasText = value.isNotBlank()
 
@@ -3291,12 +3461,53 @@ private fun InputInteraction(
         val borderRadius = styling.borderRadiusDp(scope, minOf(w, h) * 0.12f)
         val padding = minOf(w, h) * 0.1f
         val optionShape = styling.optionCornerShape(RoundedCornerShape(minOf(w, h) * 0.09f))
-        val titleSize = minOf(h * 0.19f, w * 0.08f)
-        val inputFontSize = titleSize * 0.9f
         val rowGap = padding * 1.6f
         val fieldHPadding = padding * 0.6f
         val fieldVPadding = padding * 0.9f
         val sendVPadding = padding * 0.8f
+
+        // The title now has a real line height (so a wrapped title no longer draws its
+        // second line over the first), which means a long title takes its true height
+        // and used to squeeze the input field into a thin bar. Budget the card's height
+        // top-down, like the Rating sticker: shrink the title until the title, the gap
+        // and the input field all fit inside the card's padded height.
+        val innerH = (h - padding * 2).coerceAtLeast(0.dp)
+        val innerW = (w - padding * 2).coerceAtLeast(0.dp)
+        val titleMaxWidthPx = with(density) { innerW.roundToPx() }
+        val titleTopPadding = 8.dp
+
+        fun measureTitleHeight(size: Dp): Dp {
+            if (title.isEmpty() || size <= 0.dp || titleMaxWidthPx <= 0) return 0.dp
+            val layout = textMeasurer.measure(
+                text = AnnotatedString(title),
+                style = TextStyle(
+                    fontSize = with(density) { size.toSp() },
+                    lineHeight = with(density) { (size * 1.25f).toSp() },
+                    fontFamily = questionFontFamily,
+                    fontWeight = questionFontStyle.fontWeight,
+                    fontStyle = questionFontStyle.fontStyle
+                ),
+                softWrap = true,
+                constraints = Constraints(maxWidth = titleMaxWidthPx)
+            )
+            return with(density) { layout.size.height.toDp() }
+        }
+
+        // The field is its two vertical paddings plus one line of text at 0.9 × the title size.
+        fun fieldHeight(size: Dp): Dp = fieldVPadding * 2 + size * 0.9f * 1.3f
+
+        var titleSize = minOf(h * 0.19f, w * 0.08f)
+        if (title.isNotEmpty()) {
+            var guard = 0
+            while (
+                titleSize > 6.dp && guard < 30 &&
+                measureTitleHeight(titleSize) + titleTopPadding + rowGap + fieldHeight(titleSize) > innerH
+            ) {
+                titleSize *= 0.92f
+                guard++
+            }
+        }
+        val inputFontSize = titleSize * 0.9f
 
         // Analytic fallback so we already know roughly how tall the button will be
         // before it's ever measured (avoids a jump the first time it appears).
@@ -3361,6 +3572,11 @@ private fun InputInteraction(
                             text = title,
                             color = titleColor,
                             fontSizeSp = with(density) { titleSize.toSp() },
+                            // Explicit lineHeight, like the other stickers: without it a
+                            // wrapped title inherits a fixed line height from the theme
+                            // under this file's density override, and its second line is
+                            // drawn on top of the first.
+                            lineHeight = with(density) { (titleSize * 1.25f).toSp() },
                             fontFamily = questionFontFamily,
                             fontWeight = questionFontStyle.fontWeight,
                             fontStyle = questionFontStyle.fontStyle,
@@ -3408,8 +3624,13 @@ private fun InputInteraction(
                                             // with e.g. inputTextColor #FFFFFF showed white
                                             // typing on a grey placeholder. The studio sends
                                             // no separate placeholder colour, so the field's
-                                            // own text colour is the authored value.
-                                            color = inputTextColor,
+                                            // own text colour is the authored value, shown
+                                            // 40 opacity points below it (the typed text
+                                            // keeps the full authored opacity).
+                                            color = inputTextColor.copy(
+                                                alpha = (inputTextColor.alpha - 0.4f)
+                                                    .coerceAtLeast(0f)
+                                            ),
                                             fontSizeSp = with(density) { inputFontSize.toSp() },
                                             align = TextAlign.Start
                                         )

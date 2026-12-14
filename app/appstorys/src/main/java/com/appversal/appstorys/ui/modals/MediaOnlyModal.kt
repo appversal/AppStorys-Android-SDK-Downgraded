@@ -1,5 +1,7 @@
 package com.appversal.appstorys.ui.modals
 
+import com.appversal.appstorys.AppStorys
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,12 +18,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.appversal.appstorys.api.Modal
 import com.appversal.appstorys.ui.common_components.CrossButton
 import com.appversal.appstorys.ui.common_components.createCrossButtonConfig
 import com.appversal.appstorys.ui.common_components.parseColorString
+import com.appversal.appstorys.ui.common_components.InPageDialog
 
 @Composable
 fun MediaOnlyModal(
@@ -102,15 +103,9 @@ fun MediaOnlyModal(
     // Get pre-loaded aspect ratio to set container size BEFORE media renders
     val preloadedAspectRatio = mediaLoadState.getAspectRatio()
 
-    // Show the Dialog - media is preloaded so should appear instantly
-    Dialog(
-        onDismissRequest = onCloseClick,
-        properties = DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = true,
-            usePlatformDefaultWidth = false
-        )
-    ) {
+    // Media is preloaded so it appears instantly. Drawn in the host window, not a Dialog
+    // window, so the campaign z-order decides what covers it (see InPageDialog).
+    InPageDialog(onDismissRequest = onCloseClick) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -142,7 +137,7 @@ fun MediaOnlyModal(
                         indication = null,
                         interactionSource = remember { MutableInteractionSource() }
                     ) {
-                        val redirectUrl = modal.redirection?.url ?: modal.link
+                        val redirectUrl = AppStorys.buildRedirectLink(modal.redirection) ?: modal.link
                         if (!redirectUrl.isNullOrBlank()) {
                             onPrimaryCta?.invoke(redirectUrl)
                         }

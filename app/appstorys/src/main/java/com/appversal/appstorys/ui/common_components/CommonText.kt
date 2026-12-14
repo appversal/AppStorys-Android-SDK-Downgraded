@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import com.appversal.appstorys.api.TextStyling
 import com.appversal.appstorys.utils.personalizeText
@@ -31,7 +32,8 @@ fun CommonText(
     styling: TextStyling,
     lineHeight: Float? = null,
     letterSpacing: Float? = null,
-    maxLines: Int? = null
+    maxLines: Int? = null,
+    overflow: TextOverflow = TextOverflow.Clip
 ) {
 
     val context = LocalContext.current
@@ -103,6 +105,7 @@ fun CommonText(
         lineHeight = lineHeight?.sp ?: TextUnit.Unspecified,
         letterSpacing = letterSpacing?.sp ?: TextUnit.Unspecified,
         maxLines = maxLines ?: Int.MAX_VALUE,
+        overflow = overflow,
         style = TextStyle(
             color = styling.color?.toColor(Color.Black) ?: Color.Black,
             fontSize = styling.fontSize?.sp ?: TextStyle.Default.fontSize,

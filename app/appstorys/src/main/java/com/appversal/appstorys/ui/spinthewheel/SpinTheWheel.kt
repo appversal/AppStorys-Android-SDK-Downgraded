@@ -5,7 +5,6 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
-import android.view.WindowManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
 import androidx.annotation.RequiresApi
@@ -51,16 +50,12 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import coil.imageLoader
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
@@ -72,6 +67,7 @@ import com.appversal.appstorys.api.TextStyling
 import com.appversal.appstorys.api.WheelSlice
 import com.appversal.appstorys.ui.common_components.CommonText
 import com.appversal.appstorys.ui.common_components.CrossButton
+import com.appversal.appstorys.ui.common_components.InPageDialog
 import com.appversal.appstorys.ui.common_components.createCrossButtonConfig
 import com.appversal.appstorys.ui.scratchcard.RewardMedia
 import kotlinx.coroutines.async
@@ -423,7 +419,10 @@ fun SpinTheWheel(
         }
     }
 
-    Dialog(
+    // Drawn in the host window, not a Dialog window, so the campaign z-order decides what covers
+    // it (a modal stays on top even if the wheel opens after it). No window also means no window
+    // dim: the backdrop is exactly the colour and opacity the backend sent.
+    InPageDialog(
         onDismissRequest = {
             // Dismissing the reward ends the campaign, spins left or not — the
             // same as tapping its close button.
@@ -431,22 +430,7 @@ fun SpinTheWheel(
             if (showResultDialog) onRewardDismissed()
             onDismiss()
         },
-        properties = DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
     ) {
-        // A dialog window dims whatever is behind it by default. That dim is not the
-        // dashboard's, and it composited under every backdrop below — so "backdrop off"
-        // still looked dimmed and an opacity of 70 looked closer to 90. Clearing it makes
-        // the backdrop exactly the colour and opacity the backend sent, and nothing else.
-        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
-        LaunchedEffect(dialogWindow) {
-            dialogWindow?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        }
-
         val enableBackdrop = spinTheWheelDetails.enableBackdrop ?: true
 
         // Backdrop — switches between spin backdrop and reward backdrop based on state
@@ -858,7 +842,7 @@ fun SpinTheWheel(
                 }
             } // end else (wheel view)
         } // end outer Box
-    } // end outer Dialog
+    } // end outer InPageDialog
 } // end SpinTheWheel function
 
 @Composable
@@ -1491,10 +1475,7 @@ private fun RewardContent(
 
     // Terms & Conditions Dialog - Modern design
     if (showTermsDialog && !termsContent.isNullOrEmpty()) {
-        Dialog(
-            onDismissRequest = { showTermsDialog = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
+        InPageDialog(onDismissRequest = { showTermsDialog = false }) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

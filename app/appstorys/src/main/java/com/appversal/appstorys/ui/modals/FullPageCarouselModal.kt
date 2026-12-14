@@ -1,5 +1,7 @@
 package com.appversal.appstorys.ui.modals
 
+import com.appversal.appstorys.AppStorys
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,8 +12,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.appversal.appstorys.api.ModalContent
 import com.appversal.appstorys.api.ModalDetails
 import com.appversal.appstorys.ui.AutoSlidingCarousel
@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import com.appversal.appstorys.ui.common_components.CrossButton
 import com.appversal.appstorys.ui.common_components.createCrossButtonConfig
 import com.appversal.appstorys.ui.common_components.parseColorString
+import com.appversal.appstorys.ui.common_components.InPageDialog
 import com.appversal.appstorys.api.TextStyling
 import com.appversal.appstorys.api.WidgetDetails
 import com.appversal.appstorys.ui.DotsIndicator
@@ -77,15 +78,9 @@ internal fun FullPageCarouselModal(
         return
     }
 
-    // Show the Dialog - media is preloaded so should appear instantly
-    Dialog(
-        onDismissRequest = onCloseClick,
-        properties = DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = true,
-            usePlatformDefaultWidth = false
-        )
-    ) {
+    // Media is preloaded so it appears instantly. Drawn in the host window, not a Dialog
+    // window, so the campaign z-order decides what covers it (see InPageDialog).
+    InPageDialog(onDismissRequest = onCloseClick) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -174,19 +169,15 @@ internal fun FullPageCarouselModal(
                                 .fillMaxWidth()
                                 .navigationBarsPadding()
                         ) {
-                            // Title and Subtitle inside padded area
+                            // Spacing around title/subtitle comes only from the dashboard margins
                             Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 // Resolve styling from slide, else fallback to modal styling
                                 val titleStyling = slide.styling?.title ?: modal.styling?.title
                                 val subtitleStyling = slide.styling?.subTitle ?: modal.styling?.subTitle
 
                             slide.titleText?.let { title ->
-                                Spacer(modifier = Modifier.height(12.dp))
-
                                 CommonText(
                                     modifier = Modifier.fillMaxWidth(),
                                     text = title,
@@ -195,14 +186,13 @@ internal fun FullPageCarouselModal(
                                         fontSize = titleStyling?.fontSize ?: titleStyling?.size ?: 18,
                                         fontFamily = titleStyling?.fontFamily ?: "",
                                         textAlign = titleStyling?.textAlign ?: titleStyling?.alignment?.trim()?.lowercase(),
-                                        fontDecoration = titleStyling?.fontDecoration
+                                        fontDecoration = titleStyling?.fontDecoration,
+                                        margin = titleStyling?.margin
                                     )
                                 )
                             }
 
                             slide.subtitleText?.let { subtitle ->
-                                Spacer(modifier = Modifier.height(6.dp))
-
                                 CommonText(
                                     modifier = Modifier.fillMaxWidth(),
                                     text = subtitle,
@@ -211,13 +201,11 @@ internal fun FullPageCarouselModal(
                                         fontSize = subtitleStyling?.fontSize ?: subtitleStyling?.size ?: 14,
                                         fontFamily = subtitleStyling?.fontFamily ?: "",
                                         textAlign = subtitleStyling?.textAlign ?: subtitleStyling?.alignment?.trim()?.lowercase(),
-                                        fontDecoration = subtitleStyling?.fontDecoration
+                                        fontDecoration = subtitleStyling?.fontDecoration,
+                                        margin = subtitleStyling?.margin
                                     )
                                 )
                             }
-
-                            // Spacer before CTAs
-                            Spacer(modifier = Modifier.height(12.dp))
                             }
 
                         // CTAs - OUTSIDE the content padding so they can extend to edges
@@ -238,7 +226,7 @@ internal fun FullPageCarouselModal(
 
                         // Create CTA configs using the common helper with fallback-resolved text
                         val primaryConfig = if (!primaryText.isNullOrEmpty()) {
-                            val link = slide.primaryCtaRedirection?.url ?: slide.primaryCtaRedirection?.value
+                            val link = AppStorys.buildRedirectLink(slide.primaryCtaRedirection)
                             createModalCTAButtonConfig(
                                 text = primaryText,
                                 styling = primaryStyling,
@@ -250,7 +238,7 @@ internal fun FullPageCarouselModal(
                         } else null
 
                         val secondaryConfig = if (!secondaryText.isNullOrEmpty()) {
-                            val link = slide.secondaryCtaRedirection?.url ?: slide.secondaryCtaRedirection?.value
+                            val link = AppStorys.buildRedirectLink(slide.secondaryCtaRedirection)
                             createModalCTAButtonConfig(
                                 text = secondaryText,
                                 styling = secondaryStyling,

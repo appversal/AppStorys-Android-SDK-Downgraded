@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import coil.ImageLoader
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -138,17 +137,21 @@ fun ScratchableCard(
     // different tool per device.
     val brushRadiusPx = with(LocalDensity.current) { BRUSH_RADIUS.toPx() }
     val cardHeightPx = measuredHeightPx
-    val coroutineScope = rememberCoroutineScope()
 
     // Media player for sound. Built only when this card actually has a sound to
     // play — an unconditional MediaPlayer holds a media session for every scratch
     // card, and it cannot be constructed off-device (Paparazzi/JVM), which is why
     // this component had no screenshot test.
+    // A reveal can land before prepareAsync finishes: start() on a preparing
+    // player throws, so the sound is queued and started from onPrepared.
+    var soundPrepared by remember { mutableStateOf(false) }
+    var playWhenPrepared by remember { mutableStateOf(false) }
     val mediaPlayer = remember(customSoundEnabled, soundFileUrl) {
         if (!customSoundEnabled || soundFileUrl.isEmpty()) null
         else MediaPlayer().apply {
             setOnPreparedListener {
-                // Ready to play
+                soundPrepared = true
+                if (playWhenPrepared) it.start()
             }
             setOnErrorListener { _, what, extra ->
                 Log.e("ScratchCard", "MediaPlayer error: what=$what, extra=$extra")
@@ -175,20 +178,17 @@ fun ScratchableCard(
         }
     }
 
-    // Track if sound has been loaded and played
-    var soundLoaded by remember { mutableStateOf(false) }
     var hasPlayedEffects by remember { mutableStateOf(false) }
 
     // Load sound file
-    LaunchedEffect(soundFileUrl, customSoundEnabled) {
-        if (customSoundEnabled && soundFileUrl.isNotEmpty() && !soundLoaded) {
+    LaunchedEffect(mediaPlayer) {
+        if (mediaPlayer != null) {
             try {
                 withContext(Dispatchers.IO) {
-                    mediaPlayer?.reset()
-                    mediaPlayer?.setDataSource(soundFileUrl)
-                    mediaPlayer?.prepareAsync()
+                    mediaPlayer.reset()
+                    mediaPlayer.setDataSource(soundFileUrl)
+                    mediaPlayer.prepareAsync()
                 }
-                soundLoaded = true
             } catch (e: Exception) {
                 Log.e("ScratchCard", "Error loading sound: ${e.message}")
             }
@@ -201,15 +201,11 @@ fun ScratchableCard(
             hasPlayedEffects = true
 
             // Play sound
-            if (customSoundEnabled) {
-                coroutineScope.launch {
-                    try {
-                        if (soundLoaded && mediaPlayer?.isPlaying == false) {
-                            mediaPlayer.start()
-                        }
-                    } catch (e: Exception) {
-                        Log.e("ScratchCard", "Error playing sound: ${e.message}")
-                    }
+            if (mediaPlayer != null) {
+                try {
+                    if (soundPrepared) mediaPlayer.start() else playWhenPrepared = true
+                } catch (e: Exception) {
+                    Log.e("ScratchCard", "Error playing sound: ${e.message}")
                 }
             }
 

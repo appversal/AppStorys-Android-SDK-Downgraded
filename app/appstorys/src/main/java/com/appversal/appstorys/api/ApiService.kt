@@ -91,7 +91,7 @@ internal interface ApiService {
         @Part("user_id") user_id: RequestBody,
         @Part("children") children: RequestBody,
         @Part screenshot: MultipartBody.Part
-    )
+    ): Response<Unit> // the backend answers 204 (no body); a bare return type makes Retrofit 2.9 throw
 }
 
 internal sealed class ApiResult<out T> {

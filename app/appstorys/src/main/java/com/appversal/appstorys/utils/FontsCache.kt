@@ -74,7 +74,7 @@ object FontCache {
             }
 
             // Load the font
-            val fontFamily = loadFontFromFile(fontFile, weight, style)
+            val fontFamily = loadFontFromFile(fontFile)
 
             // Cache in memory
             if (fontFamily != null) {
@@ -164,22 +164,15 @@ object FontCache {
     /**
      * Load font from cached file
      */
-    private fun loadFontFromFile(
-        fontFile: File,
-        weight: FontWeight,
-        style: FontStyle
-    ): FontFamily? {
+    private fun loadFontFromFile(fontFile: File): FontFamily? {
         return try {
             val typeface = Typeface.createFromFile(fontFile)
             if (typeface != null) {
                 // Create FontFamily from file
-                FontFamily(
-                    Font(
-                        file = fontFile,
-                        weight = weight,
-                        style = style
-                    )
-                )
+                // Declare the single downloaded file as the regular face. Declaring it
+                // as the requested style/weight made Compose think a real italic/bold
+                // face existed and skip synthesis, so italic/bold text drew upright/regular.
+                FontFamily(Font(file = fontFile))
             } else {
                 Log.e(TAG, "Failed to create typeface from file: ${fontFile.path}")
                 null

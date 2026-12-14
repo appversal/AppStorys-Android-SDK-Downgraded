@@ -191,11 +191,14 @@ class OverlayLayoutView @JvmOverloads constructor(
                 return
             }
 
-            if (!globallyVisible || rect.width() == 0 || rect.height() == 0) {
+            // getGlobalVisibleRect is clipped by scroll parents/screen: only fully visible
+            // (rect == view size) counts. Otherwise drop the constraint so the tooltip waits.
+            if (!globallyVisible || rect.width() < view.width || rect.height() < view.height) {
                 Log.e(
                     "TooltipDebug",
-                    "[$target] Skipping — not globally visible yet"
+                    "[$target] Skipping — not 100% visible yet"
                 )
+                OverlayContainer.removeConstraint(target)
                 return
             }
 

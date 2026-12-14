@@ -9,15 +9,24 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import com.appversal.appstorys.AppStorys
 // import com.google.firebase.messaging.FirebaseMessaging   // NOTIFICATIONS DISABLED
-import kotlinx.coroutines.MainScope
+import com.example.carousal.deeplink.LinkRequest
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.receiveAsFlow
 import java.util.UUID
 
 class App : Application() {
 
-    val screenNameNavigation = MutableStateFlow("")
-    private val appScope = MainScope()
+    // Buffered: a link that arrives before the UI exists (cold start) waits here.
+    // Channel, not StateFlow: each link is delivered once, and the same link twice is two events.
+    private val links = Channel<LinkRequest>(Channel.BUFFERED)
+    val pendingLinks = links.receiveAsFlow()
+
+    val isLoggedIn = MutableStateFlow(false)
+
+    fun openLink(raw: String, source: String, params: Map<String, Any?>? = null) {
+        links.trySend(LinkRequest(raw, source, params))
+    }
 
     @RequiresApi(Build.VERSION_CODES.O)
     override fun onCreate() {
@@ -31,16 +40,13 @@ class App : Application() {
 //            appId =  "37ca2d75-8484-4cc1-97ed-d9475ce5a631",
 //            accountId = "4e109ac3-be92-4a5c-bbe6-42e6c712ec9a",
             // v3: paste the API key issued from the AppStorys dashboard (never commit a real key — public repo)
-            apiKey = "apstr_live_mJveVhPAV4w_OqEzLti4h9m7I1hp1YFITAlQgwI6N36uixUIDhH-8b4",
+            apiKey = "apstr_live_b964e32da54974c5_JfnGow2Z9mTWhl2zdJkIN0D_4VlAezKQnpLTQ2fQRJM",
 //            appId = "f69bdccf-b20f-4938-b39e-7075d76db791",  // dev test
 //            accountId = "12a9eac5-94ee-4735-9aa6-b8a94cb8fbbb",  // dev test
-            userId = userId,
+            userId = "8b3fff34-41ee-431b-9143-8b4435c7e373",
 //            userId = "anirudhsuserid",
 //            userId = "001e756sdf27948b",
-            navigateToScreen = { screen ->
-                println("Navigating to $screen")
-                navigateToScreen(screen)
-            }
+            navigateToScreen = { route, params -> openLink(route, source = "sdk", params = params) }
         )
 
         // NOTIFICATIONS DISABLED: uncomment to re-enable push notifications.
@@ -83,18 +89,6 @@ class App : Application() {
         }
     }
 
-
-    fun navigateToScreen(name: String) {
-        appScope.launch {
-            screenNameNavigation.emit(name)
-        }
-    }
-
-    fun resetNavigation() {
-        appScope.launch {
-            screenNameNavigation.emit("")
-        }
-    }
 
     companion object {
         lateinit var appStorys: AppStorys

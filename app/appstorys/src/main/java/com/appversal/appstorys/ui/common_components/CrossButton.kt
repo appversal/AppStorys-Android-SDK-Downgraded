@@ -76,9 +76,10 @@ internal fun CrossButton(
                     Modifier
                 }
             )
-            .background(config.fillColor)
+            // An uploaded icon is drawn as is: no fill, border or rounding around it.
+            .background(if (hasImage) Color.Transparent else config.fillColor)
             .then(
-                if (config.strokeColor != Color.Transparent) {
+                if (!hasImage && config.strokeColor != Color.Transparent) {
                     Modifier.border(borderWidth, config.strokeColor, CircleShape)
                 } else {
                     Modifier
