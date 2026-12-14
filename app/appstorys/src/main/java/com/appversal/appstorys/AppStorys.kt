@@ -288,6 +288,14 @@ object AppStorys {
      */
     internal val _isVisible = MutableStateFlow(true)
 
+    /**
+     * PIP campaign whose fullscreen player is open. Leaving the app (a CTA to the
+     * browser, Home) rebuilds the PIP on return; this is how it reopens expanded.
+     * Cleared on minimise, close and screen change (a new screen visit starts small).
+     */
+    @Volatile
+    internal var expandedPipId: String? = null
+
     private val currentMilestoneIndex = MutableStateFlow(0)
     private val _showMilestone = MutableStateFlow(true)
 
@@ -561,6 +569,7 @@ object AppStorys {
                     // A closed wheel comes back on the next screen entry, like every
                     // other campaign; only a rotation (same screen) keeps it closed.
                     _dismissedSpinWheels.update { emptySet() }
+                    expandedPipId = null
                     impressions.emit(emptyList())
                     campaigns.emit(emptyList())
                     _trackedEventNames.emit(emptySet())
@@ -742,7 +751,7 @@ object AppStorys {
                     }
                     val client = OkHttpClient()
                     val request = Request.Builder()
-                        .url("https://tracking.appstorys.co/capture-event")
+                        .url("https://tracking.appstorys.com/capture-event")
                         .post(
                             requestBody.toString()
                                 .toRequestBody("application/json".toMediaTypeOrNull())
@@ -1504,9 +1513,30 @@ object AppStorys {
                 ) {
 
                     var showPip by remember { mutableStateOf(true) }
+                    // One "viewed" per form (small, fullscreen) per visit: expanding and
+                    // minimising again counts nothing new. Leaving the screen or the app
+                    // (a CTA to the browser) empties `campaigns`, which drops this state, so
+                    // the next visit counts once again.
+                    val viewedForms = remember { mutableSetOf<Boolean>() }
+                    val trackViewedOnce: (Boolean) -> Unit = { isSmallVideo ->
+                        val id = campaign?.id
+                        if (id != null && viewedForms.add(isSmallVideo)) {
+                            trackEvents(id, "viewed", mapOf("is_small_video" to isSmallVideo))
+                        }
+                    }
+                    // Back in the app while this PIP was expanded: it reopens expanded and that
+                    // is the visit's only view; minimise / expand after it count nothing.
+                    val reopenExpanded = remember {
+                        val expandedId = expandedPipId
+                        expandedId != null && campaign?.id == expandedId &&
+                            !pipDetails.large_video.isNullOrEmpty()
+                    }
                     LaunchedEffect(Unit) {
-                        campaign?.id?.let {
-                            trackEvents(it, "viewed", mapOf("is_small_video" to true))
+                        if (reopenExpanded) {
+                            trackViewedOnce(false)
+                            viewedForms.add(true)
+                        } else {
+                            trackViewedOnce(true)
                         }
                     }
 
@@ -1522,6 +1552,7 @@ object AppStorys {
 
                             val hidePip: () -> Unit = {
                                 showPip = false
+                                expandedPipId = null
                                 campaign?.triggerEvent?.let { trigger ->
                                     val eventName = when (trigger) {
                                         is TriggerEvent.StringTrigger -> trigger.event
@@ -1549,6 +1580,10 @@ object AppStorys {
                                 },
                                 // CTA whose redirect is Close: its "clicked" is sent by onButtonClick / onSmallVideoClick
                                 onCloseCta = hidePip,
+                                startExpanded = reopenExpanded,
+                                onFullScreenChange = { open ->
+                                    expandedPipId = if (open) campaign?.id else null
+                                },
                                 height = pipHeight,
                                 width = pipWidth,
                                 button_text = pipDetails.button_text.toString(),
@@ -1657,33 +1692,18 @@ object AppStorys {
                                         imageUrl = unmute?.image ?: pipDetails.unmuteImage
                                     )
                                 },
+                                // Every click counts; only views are once per visit.
                                 onSmallVideoClick = {
-                                    campaign?.id?.let { campaignId ->
-                                        trackEvents(
-                                            campaignId,
-                                            "clicked",
-                                            mapOf("is_small_video" to true)
-                                        )
+                                    campaign?.id?.let {
+                                        trackEvents(it, "clicked", mapOf("is_small_video" to true))
                                     }
                                 },
                                 onButtonClick = { isSmallVideo ->
-                                    campaign?.id?.let { campaignId ->
-                                        trackEvents(
-                                            campaignId,
-                                            "clicked",
-                                            mapOf("is_small_video" to isSmallVideo)
-                                        )
+                                    campaign?.id?.let {
+                                        trackEvents(it, "clicked", mapOf("is_small_video" to isSmallVideo))
                                     }
                                 },
-                                onExpandClick = {
-                                    campaign?.id?.let { campaignId ->
-                                        trackEvents(
-                                            campaignId,
-                                            "viewed",
-                                            mapOf("is_small_video" to false)
-                                        )
-                                    }
-                                }
+                                onExpandClick = { trackViewedOnce(false) }
                             )
                         }
                     }

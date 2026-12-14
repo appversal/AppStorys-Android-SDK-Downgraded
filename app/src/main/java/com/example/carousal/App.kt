@@ -40,7 +40,8 @@ class App : Application() {
 //            appId =  "37ca2d75-8484-4cc1-97ed-d9475ce5a631",
 //            accountId = "4e109ac3-be92-4a5c-bbe6-42e6c712ec9a",
             // v3: paste the API key issued from the AppStorys dashboard (never commit a real key — public repo)
-            apiKey = "apstr_live_b964e32da54974c5_JfnGow2Z9mTWhl2zdJkIN0D_4VlAezKQnpLTQ2fQRJM",
+            apiKey = "apstr_live_6c3eae31c2cc4e91_7k4s1-3L3wRmBK0EfGUbjeq0DIFm7wA5d9HRFhU4GIA", //prod
+//            apiKey = "apstr_live_b964e32da54974c5_JfnGow2Z9mTWhl2zdJkIN0D_4VlAezKQnpLTQ2fQRJM", //dev
 //            appId = "f69bdccf-b20f-4938-b39e-7075d76db791",  // dev test
 //            accountId = "12a9eac5-94ee-4735-9aa6-b8a94cb8fbbb",  // dev test
             userId = "8b3fff34-41ee-431b-9143-8b4435c7e373",
