@@ -221,7 +221,8 @@ data class StoryButtonMargin(
 @Serializable
 data class StoryNameConfig(
     val font: String?,
-    val size: Int?
+    val size: Int?,
+    val fontDecoration: List<String>? = null
 )
 
 @Keep

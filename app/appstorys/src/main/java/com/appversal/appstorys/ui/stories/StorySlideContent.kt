@@ -2,6 +2,7 @@ package com.appversal.appstorys.ui.stories
 
 import android.annotation.SuppressLint
 import android.util.Log
+import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -99,6 +100,7 @@ import coil.decode.isSvg
 import coil.fetch.SourceResult
 import coil.request.Options
 import okio.Buffer
+import com.appversal.appstorys.R
 import com.appversal.appstorys.api.StoryContentCta
 import com.appversal.appstorys.api.StoryContentCtaStyling
 import com.appversal.appstorys.api.StoryContentElement
@@ -116,6 +118,7 @@ import com.appversal.appstorys.api.StoryTextStyling
 import com.appversal.appstorys.utils.VideoCache
 import com.appversal.appstorys.utils.FontCache
 import com.appversal.appstorys.utils.isLottieUrl
+import com.appversal.appstorys.utils.personalizeText
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
@@ -253,11 +256,14 @@ internal fun StorySlideForeground(
                 scope = scope,
                 currentTime = currentTime,
                 onClick = {
-                    onCtaClick(cta.redirectUrl)
-                    onTrack(
-                        "cta_clicked",
-                        mapOf("cta_id" to (cta.id ?: ""), "url" to (cta.redirectUrl ?: ""))
-                    )
+                    // No redirect = no click event, same as widgets.
+                    if (!cta.redirectUrl.isNullOrBlank()) {
+                        onTrack(
+                            "clicked",
+                            mapOf("cta_id" to (cta.id ?: ""), "url" to cta.redirectUrl)
+                        )
+                        onCtaClick(cta.redirectUrl)
+                    }
                 })
         }
 
@@ -737,7 +743,7 @@ private fun ForegroundVideo(
 
     AndroidView(
         factory = { ctx ->
-            PlayerView(ctx).apply {
+            (LayoutInflater.from(ctx).inflate(R.layout.appstorys_player_view, null) as PlayerView).apply {
                 this.player = player
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -773,7 +779,7 @@ private fun ForegroundText(
     scope: StoryCanvaScope,
     currentTime: Double = 0.0
 ) {
-    val text = txt.text ?: return
+    val text = personalizeText(txt.text ?: return)
     // position.x / position.y are % of screen width / height
     val x = style?.position?.x ?: 0f
     val y = style?.position?.y ?: 0f
@@ -1198,13 +1204,15 @@ private fun ForegroundCta(
                     contentAlignment = Alignment.Center
                 ) {
                     androidx.compose.material3.Text(
-                        text = cta.text ?: "Swipe up",
+                        text = personalizeText(cta.text ?: "Swipe up"),
                         color = textColor,
                         fontSize = with(density) { fontSize.toSp() },
                         fontFamily = ctaFontFamily ?: FontFamily.SansSerif,
                         fontWeight = ctaFontWeight,
                         fontStyle = ctaFontStyle,
-                        textDecoration = ctaTextDecoration
+                        textDecoration = ctaTextDecoration,
+                        // Studio centres every wrapped line (text-anchor="middle").
+                        textAlign = TextAlign.Center
                     )
                 }
             }
@@ -1213,7 +1221,7 @@ private fun ForegroundCta(
         else -> {
             Box(modifier = baseModifier, contentAlignment = Alignment.Center) {
                 androidx.compose.material3.Text(
-                    text = cta.text ?: "",
+                    text = personalizeText(cta.text ?: ""),
                     color = textColor,
                     fontSize = with(density) { fontSize.toSp() },
                     fontFamily = ctaFontFamily ?: FontFamily.SansSerif,

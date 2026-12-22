@@ -1,10 +1,12 @@
 package com.appversal.appstorys.ui.stories
 
 import android.content.Context
+import com.appversal.appstorys.R
 import com.appversal.appstorys.utils.GifImageLoader
 import android.content.Intent
 import android.content.SharedPreferences
 import android.util.Log
+import android.view.LayoutInflater
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedContent
@@ -68,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -78,6 +81,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.edit
@@ -216,7 +220,9 @@ internal fun StoryItem(
     }
 
     // Font decoration
-    val fontDecoration = currentState?.fontDecoration ?: emptyList()
+    val fontDecoration = currentState?.fontDecoration
+        ?: groupStyling?.name?.fontDecoration
+        ?: emptyList()
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -691,6 +697,10 @@ internal fun StoryScreenContent(
                     progress = (currentPos.toFloat() / duration).coerceIn(0f, 1f)
                     delay(PROGRESS_UPDATE_INTERVAL_MS)
                 }
+
+                // A tap stops the player, which ends this loop early. The tap already changed
+                // the slide, so advancing here too would skip one. A failed video still advances.
+                if (progress < 1f && player.playerError == null) return@LaunchedEffect
             }
         }
 
@@ -958,7 +968,7 @@ internal fun StoryScreenContent(
                     // fit and fill are both resolved against the full screen now (not the
                     // canva-letterboxed box); RESIZE_MODE_FIT/ZOOM below does the fit/crop math.
                     val playerViewFactory: (Context) -> PlayerView = { ctx ->
-                        PlayerView(ctx).apply {
+                        (LayoutInflater.from(ctx).inflate(R.layout.appstorys_player_view, null) as PlayerView).apply {
                             this.player = player
                             layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
                             useController = false
@@ -974,7 +984,9 @@ internal fun StoryScreenContent(
                                 // RESIZE_MODE_ZOOM (4) = crop-fill; RESIZE_MODE_FIT (0) = letterbox
                                 view.resizeMode = if (sizingFill) 4 else 0
                             },
-                            modifier = mediaBox
+                            // Compose doesn't clip Android views: a zoomed video taller than the
+                            // safe area would spill under the status and navigation bars.
+                            modifier = mediaBox.clipToBounds()
                         )
                     } else {
                         // "fit" sizing with a known aspect ratio — size the player view to the
@@ -1058,8 +1070,8 @@ internal fun StoryScreenContent(
                     // and BELOW the legacy single-CTA button & header overlay.
                     StorySlideForeground(
                         slide = currentSlide,
+                        // "clicked" is sent by StorySlideForeground through onTrack, with the CTA's data
                         onCtaClick = { redirect ->
-                            sendClickEvent(Pair(currentSlide, "clicked"))
                             // A page name / deep link closes the story first, so the host screen shows
                             AppStorys.handleNavigation(redirect, onClose = onDismiss, closeBeforeInAppLink = true)
                         },
@@ -1189,7 +1201,8 @@ internal fun StoryScreenContent(
                     // Left side: Thumbnail + Name - centered vertically within itself
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(
+                        // weight: the buttons are measured first, so a long name can't squash them
+                        modifier = Modifier.weight(1f).padding(
                             top = 18.dp,
                             start = 18.dp
                         ), // Small padding to align with default button position
@@ -1260,13 +1273,18 @@ internal fun StoryScreenContent(
                             storyGroup.name?.let {
                                 CommonText(
                                     text = it,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     styling = TextStyling(
                                         // Honour the group's configured name colour;
                                         // white stays the fallback.
                                         color = storyGroup.nameColor?.takeIf { c -> c.isNotBlank() }
                                             ?: "#FFFFFF",
-                                        fontSize = 15,
-                                        fontDecoration = listOf("medium"),
+                                        fontSize = storyGroup.styling?.name?.size ?: 15,
+                                        // Medium stays the default when no style is chosen.
+                                        fontDecoration = storyGroup.styling?.name?.fontDecoration
+                                            ?.takeIf { d -> d.isNotEmpty() }
+                                            ?: listOf("medium"),
                                         fontFamily = "",
                                     )
                                 )
@@ -1390,10 +1408,6 @@ internal fun StoryScreenContent(
                                 CrossButton(
                                     config = crossButtonConfig,
                                     onClose = {
-                                        AppStorys.trackDismissed(
-                                            campaignId,
-                                            mapOf("story_slide" to (currentSlide.id ?: ""))
-                                        )
                                         scope.launch {
                                             sheetState.hide()
                                             onDismiss()
@@ -1443,11 +1457,8 @@ internal fun StoryScreenWrapper(
     ModalBottomSheet(
         modifier = Modifier.fillMaxSize(),
         shape = RectangleShape,
-        // Swipe-down or back press
-        onDismissRequest = {
-            AppStorys.trackDismissed(campaignId)
-            onDismiss()
-        },
+        // Swipe-down or back press. Stories never send "dismissed", however they are closed.
+        onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = Color.Black,
         contentColor = Color.White,

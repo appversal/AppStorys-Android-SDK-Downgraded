@@ -51,7 +51,6 @@ dependencies {
     // NOTIFICATIONS DISABLED: uncomment to re-enable push notifications.
     // implementation("com.google.firebase:firebase-messaging")
 
-    implementation(libs.exoplayer)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)

@@ -1,0 +1,205 @@
+{
+  "info": {
+    "name": "AppStorys personalization check",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run 1 then 2 (what the Kotlin SDK sends). 3 is what the Flutter SDK sends. 4 saves platform on the user; run 2 again after it.\nSet apiKey first. For dev: usersBase = https://users.appstorys.co and the dev key."
+  },
+  "variable": [
+    {
+      "key": "usersBase",
+      "value": "https://users.appstorys.com"
+    },
+    {
+      "key": "apiKey",
+      "value": "",
+      "description": "Paste from the demo app App.kt line 43 (prod) or 44 (dev)."
+    },
+    {
+      "key": "userId",
+      "value": "8b3fff34-41ee-431b-9143-8b4435c7e373"
+    },
+    {
+      "key": "screenName",
+      "value": "Home Screen Kotlin Two"
+    },
+    {
+      "key": "accountId",
+      "value": "",
+      "description": "Filled in by request 1."
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "description": "Filled in by request 1."
+    }
+  ],
+  "item": [
+    {
+      "name": "1. validate-account",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Api-Key",
+            "value": "{{apiKey}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"user_id\": \"{{userId}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{usersBase}}/v3/validate-account",
+        "description": "Same as the Kotlin SDK after its first launch: user_id only. Saves accessToken and accountId."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const d = pm.response.json();",
+              "pm.test('access token returned', () => pm.expect(d.access_token).to.be.a('string'));",
+              "pm.collectionVariables.set('accessToken', d.access_token);",
+              "// The account id is the token's user_id claim (validate-account v3).",
+              "const p = d.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');",
+              "const claims = JSON.parse(atob(p + '='.repeat((4 - p.length % 4) % 4)));",
+              "pm.collectionVariables.set('accountId', claims.user_id);",
+              "console.log('accountId =', claims.user_id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. track-user-res (Kotlin body)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"user_id\": \"{{userId}}\",\n  \"screenName\": \"{{screenName}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{usersBase}}/v2/{{accountId}}/track-user-res",
+        "description": "What the Kotlin SDK sends on every screen. Look for personalization_data in the response."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const d = pm.response.json();",
+              "console.log('keys:', Object.keys(d).join(', '));",
+              "console.log('personalization_data:', JSON.stringify(d.personalization_data));",
+              "pm.test('personalization_data is in the response', () =>",
+              "    pm.expect(d).to.have.property('personalization_data'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. track-user-res (Flutter body)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"user_id\": \"{{userId}}\",\n  \"screenName\": \"{{screenName}}\",\n  \"attributes\": {\n    \"platform\": \"android\",\n    \"device_type\": \"android\",\n    \"manufacturer\": \"Google\",\n    \"model\": \"sdk_gphone64_x86_64\",\n    \"os_version\": \"16\",\n    \"api_level\": 36,\n    \"app_version\": \"5.0.3\",\n    \"language\": \"en\",\n    \"locale\": \"en_US\"\n  },\n  \"silentUpdate\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{usersBase}}/v2/{{accountId}}/track-user-res",
+        "description": "What the Flutter SDK sends: the same plus the device attributes."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const d = pm.response.json();",
+              "console.log('keys:', Object.keys(d).join(', '));",
+              "console.log('personalization_data:', JSON.stringify(d.personalization_data));",
+              "pm.test('personalization_data is in the response', () =>",
+              "    pm.expect(d).to.have.property('personalization_data'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. update-user-atr (optional, saves platform)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"user_id\": \"{{userId}}\",\n  \"attributes\": {\n    \"platform\": \"android\"\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{usersBase}}/update-user-atr",
+        "description": "Writes platform=android on this test user, like setUserProperties. Run 2 again afterwards."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('saved', () => pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

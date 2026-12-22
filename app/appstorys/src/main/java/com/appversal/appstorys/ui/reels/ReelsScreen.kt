@@ -2,6 +2,7 @@ package com.appversal.appstorys.ui.reels
 
 import android.content.Intent
 import android.content.SharedPreferences
+import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.foundation.Image
@@ -31,6 +32,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.rememberAsyncImagePainter
+import com.appversal.appstorys.R
 import com.appversal.appstorys.api.Reel
 import com.appversal.appstorys.api.ReelsDetails
 import com.appversal.appstorys.ui.common_components.LikeButton
@@ -387,7 +389,7 @@ fun VideoPlayer(
         AndroidView(
             modifier = modifier.fillMaxSize(),
             factory = {
-                PlayerView(context).apply {
+                (LayoutInflater.from(context).inflate(R.layout.appstorys_player_view, null) as PlayerView).apply {
                     player = exoPlayer
                     useController = false
                     layoutParams = FrameLayout.LayoutParams(

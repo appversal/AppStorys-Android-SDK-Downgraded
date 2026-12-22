@@ -45,6 +45,7 @@ import coil.compose.AsyncImage
 import com.appversal.appstorys.api.CommonMargins
 import com.appversal.appstorys.api.SlideResponse
 import com.appversal.appstorys.api.SurveyDetails
+import com.appversal.appstorys.api.SurveyLogic
 import com.appversal.appstorys.api.SurveySlide
 import com.appversal.appstorys.api.SurveyStyling
 import com.appversal.appstorys.api.TextStyling
@@ -65,6 +66,13 @@ data class SurveyFeedback(
     // multi-slide
     val slideResponses: List<SlideResponse>? = null
 )
+
+/**
+ * redirectTo of the first rule (dashboard order) that names ANY selected option, same as Flutter.
+ * The order the options were tapped in does not matter.
+ */
+internal fun matchSurveyLogic(logic: List<SurveyLogic>?, selected: Set<String>): String? =
+    logic?.firstOrNull { rule -> rule.selectOption?.any { it in selected } == true }?.redirectTo
 
 private fun String?.toColorOr(default: Color): Color {
     return try {
@@ -185,17 +193,11 @@ fun SurveyBottomSheet(
         return SurveyFeedback(slideResponses = responses)
     }
 
-    // Helper: resolve the logic redirect for the currently selected option on a slide.
+    // Helper: resolve the logic redirect for the currently selected options on a slide.
     // logic.selectOption = the option VALUE text (as shown in the dashboard "If" dropdown)
     // logic.redirectTo   = "thank_you" | "thank-you" | slide id (UUID) | slide title | "Slide N" label
     fun resolveLogicRedirect(slideIndex: Int): String? {
-        val slide = slides[slideIndex]
-        val logic = slide.logic ?: return null
-        val selectedValue = selectedOptionsPerSlide[slideIndex].value.firstOrNull() ?: return null
-
-        return logic.firstOrNull { rule ->
-            rule.selectOption?.contains(selectedValue) == true
-        }?.redirectTo
+        return matchSurveyLogic(slides[slideIndex].logic, selectedOptionsPerSlide[slideIndex].value)
     }
 
     // Helper: resolve a redirectTo string to a slide index.
@@ -360,8 +362,7 @@ fun SurveyBottomSheet(
                                 onDismiss = onDismissRequest,
                                 onThankYouCtaClicked = {
                                     campaignId?.let {
-                                        // Every CTA tap is a click, whether it closes or redirects
-                                        onTrackEvent(it, "clicked", emptyMap())
+                                        // Every CTA tap, whether it closes or redirects
                                         onTrackEvent(
                                             it,
                                             "ThankYouCTAClicked",
@@ -543,37 +544,24 @@ fun SurveyBottomSheet(
                                         showOthersTextErrorPerSlide[currentPage].value = hasOthersTextError
                                         if (hasSelectionError || hasOthersTextError) return@CTAButton
 
-                                        // ── Track "clicked" for selected options ─────────────────────────
+                                        // ── One "clicked" per tap: the option keys and the comment, each only if present ──
                                         val selectedOptionKeys = currentSelectedInRow
                                             .mapNotNull { selectedName ->
                                                 currentSlide.options?.entries
                                                     ?.firstOrNull { it.value == selectedName }?.key
                                             }
-
-                                        if (selectedOptionKeys.isNotEmpty()) {
-                                            campaignId?.let {
-                                                onTrackEvent(
-                                                    it, "clicked",
-                                                    mapOf(
-                                                        "survey_id" to (surveyDetails.id ?: ""),
-                                                        "slide_id" to (currentSlide.id ?: ""),
-                                                        "selected_options" to selectedOptionKeys
-                                                    )
-                                                )
-                                            }
-                                        }
-
-                                        // ── Track "clicked" for additional comment if non-empty ──────────
                                         val comment = othersTextPerSlide[currentPage]
-                                        if (comment.isNotEmpty()) {
+
+                                        if (selectedOptionKeys.isNotEmpty() || comment.isNotEmpty()) {
                                             campaignId?.let {
                                                 onTrackEvent(
                                                     it, "clicked",
-                                                    mapOf(
-                                                        "survey_id" to (surveyDetails.id ?: ""),
-                                                        "slide_id" to (currentSlide.id ?: ""),
-                                                        "additional_comment" to comment
-                                                    )
+                                                    buildMap<String, Any> {
+                                                        put("survey_id", surveyDetails.id ?: "")
+                                                        put("slide_id", currentSlide.id ?: "")
+                                                        if (selectedOptionKeys.isNotEmpty()) put("selected_options", selectedOptionKeys)
+                                                        if (comment.isNotEmpty()) put("additional_comment", comment)
+                                                    }
                                                 )
                                             }
                                         }
@@ -650,23 +638,19 @@ fun SurveyBottomSheet(
                             CrossButton(
                                 modifier = Modifier.align(Alignment.CenterEnd),
                                 config = crossConfig,
+                                // Any page, the thank-you page included
                                 onClose = {
-                                    campaignId?.let { onTrackEvent(it, "dismissed", emptyMap()) }
-                                    if (showThankYou) {
-                                        onDismissRequest()
-                                    } else {
-                                        campaignId?.let {
-                                            onTrackEvent(
-                                                it,
-                                                "SurveyDismissed",
-                                                mapOf(
-                                                    "survey_id" to (surveyDetails.id ?: ""),
-                                                    "slide_id" to (slides.lastOrNull()?.id ?: "")
-                                                )
+                                    campaignId?.let {
+                                        onTrackEvent(
+                                            it,
+                                            "dismissed",
+                                            mapOf(
+                                                "survey_id" to (surveyDetails.id ?: ""),
+                                                "slide_id" to (slides.lastOrNull()?.id ?: "")
                                             )
-                                        }
-                                        onDismissRequest()
+                                        )
                                     }
+                                    onDismissRequest()
                                 }
                             )
                         }

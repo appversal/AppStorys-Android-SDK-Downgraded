@@ -5,7 +5,8 @@ import com.appversal.appstorys.AppStorys
 fun personalizeText(
         text: String
     ): String {
-        if (text.isBlank()) return text
+        // Stories call this on every recomposition, so skip the regex for plain text.
+        if (!text.contains("{{")) return text
 
         if (AppStorys.getPersonalizationData().isEmpty()) {
             // If no personalization data, return text with fallback values

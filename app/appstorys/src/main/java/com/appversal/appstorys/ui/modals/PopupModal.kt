@@ -152,6 +152,8 @@ private fun ModalWithCTA(
                         .wrapContentHeight()
                         .clip(cornerShape)
                         .background(backgroundColor)
+                        // A tap on the card must not reach the backdrop, which would dismiss the modal
+                        .noRippleClickable(onClick = {})
                 ) {
                     Column(
                         modifier = Modifier
@@ -174,7 +176,6 @@ private fun ModalWithCTA(
 
                             Box(
                                 modifier = mediaContainerModifier
-                                    .noRippleClickable(onClick = {})
                             ) {
                                 val mediaModifier = if (preloadedAspectRatio != null) {
                                     Modifier.fillMaxSize()

@@ -19,7 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 // Same QA hook as the open-source hosts: the chosen name is saved and only used by the NEXT launch.
-private val HOME_NAMES = listOf("Home Screen Kotlin", "Home Screen Kotlin Two", "Home Screen Kotlin Three")
+private val HOME_NAMES = listOf("Home Screen Kotlin", "Home Screen Kotlin Two", "Home Screen Kotlin Three", "Yash QA Screen")
 private const val PREFS = "appstorys_qa"
 private const val KEY = "screen_name"
 
