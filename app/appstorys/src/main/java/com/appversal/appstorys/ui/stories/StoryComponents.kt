@@ -113,12 +113,6 @@ import com.appversal.appstorys.api.StoryGroupStyling
 import com.appversal.appstorys.api.StorySlide
 import com.appversal.appstorys.api.TextStyling
 import com.appversal.appstorys.ui.common_components.CommonText
-import com.appversal.appstorys.ui.common_components.ShareButton
-import com.appversal.appstorys.ui.common_components.createShareButtonConfig
-import com.appversal.appstorys.ui.common_components.SoundToggleButton
-import com.appversal.appstorys.ui.common_components.createSoundToggleButtonConfig
-import com.appversal.appstorys.ui.common_components.CrossButton
-import com.appversal.appstorys.ui.common_components.createCrossButtonConfig
 import com.appversal.appstorys.ui.common_components.CTAButton
 import com.appversal.appstorys.ui.common_components.createCTAButtonConfig
 import com.appversal.appstorys.utils.VideoCache
@@ -1191,11 +1185,10 @@ internal fun StoryScreenContent(
                 )
 
                 // Header row with user info and action buttons
-                // Use Alignment.Top so button margins don't push the entire row down
                 Row(
                     modifier = Modifier
                         .fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     // Left side: Thumbnail + Name - centered vertically within itself
@@ -1293,56 +1286,38 @@ internal fun StoryScreenContent(
                     )
 
                     // Right side: Action buttons (mute, share, close)
-                    // Align to top so each button's marginTop works independently
+                    // Sizes and margins are fixed; the dashboard's are ignored here.
+                    // Same top padding as the left side, so they centre on the thumbnail.
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(0.dp, Alignment.End),
-                        verticalAlignment = Alignment.Top,
+                        modifier = Modifier.padding(
+                            top = 18.dp,
+                            start = StoryHeaderButtonGap,
+                            end = StoryHeaderButtonEndMargin
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(StoryHeaderButtonGap),
+                        verticalAlignment = Alignment.CenterVertically,
                         content = {
                             if (slideHasVideo) {
-                                // NEW IMPLEMENTATION: Using common SoundToggleButton component
                                 val soundToggle = storyGroup.styling?.soundToggle
-                                val isSoundToggleEnabled = soundToggle?.enabled ?: true
 
-                                if (isSoundToggleEnabled) {
-                                    val muteSettings = soundToggle?.mute
-                                    val unmuteSettings = soundToggle?.unmute
-
+                                if (soundToggle?.enabled ?: true) {
+                                    val soundSettings =
+                                        if (isMuted) soundToggle?.mute else soundToggle?.unmute
                                     // Support both "color" and "colors" fields
-                                    val muteColors = muteSettings?.color ?: muteSettings?.colors
-                                    val unmuteColors =
-                                        unmuteSettings?.color ?: unmuteSettings?.colors
+                                    val soundColors = soundSettings?.color ?: soundSettings?.colors
 
-                                    val muteButtonConfig = createSoundToggleButtonConfig(
-                                        fillColorString = muteColors?.fill,
-                                        iconColorString = muteColors?.cross,
-                                        strokeColorString = muteColors?.stroke,
-                                        marginTop = muteSettings?.margin?.top,
-                                        marginEnd = muteSettings?.margin?.right,
-                                        size = muteSettings?.size ?: 32,
-                                        imageUrl = muteSettings?.image
-                                    )
-
-                                    val unmuteButtonConfig = createSoundToggleButtonConfig(
-                                        fillColorString = unmuteColors?.fill,
-                                        iconColorString = unmuteColors?.cross,
-                                        strokeColorString = unmuteColors?.stroke,
-                                        marginTop = unmuteSettings?.margin?.top,
-                                        marginEnd = unmuteSettings?.margin?.right,
-                                        size = unmuteSettings?.size ?: 32,
-                                        imageUrl = unmuteSettings?.image
-                                    )
-
-                                    SoundToggleButton(
-                                        muteConfig = muteButtonConfig,
-                                        unmuteConfig = unmuteButtonConfig,
-                                        isMuted = isMuted,
-                                        onToggle = { isMuted = !isMuted }
+                                    StoryHeaderButton(
+                                        icon = if (isMuted) StoryHeaderIcon.Mute else StoryHeaderIcon.Unmute,
+                                        fillColor = soundColors?.fill,
+                                        iconColor = soundColors?.cross,
+                                        strokeColor = soundColors?.stroke,
+                                        imageUrl = soundSettings?.image,
+                                        onClick = { isMuted = !isMuted }
                                     )
                                 }
                             }
 
                             if (shareLink != null) {
-                                // NEW IMPLEMENTATION: Using common ShareButton component
                                 // Get share button styling from storyGroup
                                 val shareConfig = storyGroup.styling?.share
                                 val isShareEnabled = shareConfig?.enabled ?: true
@@ -1351,19 +1326,13 @@ internal fun StoryScreenContent(
                                     // Support both "color" and "colors" fields
                                     val shareColors = shareConfig?.color ?: shareConfig?.colors
 
-                                    val shareButtonConfig = createShareButtonConfig(
-                                        fillColorString = shareColors?.fill,
-                                        iconColorString = shareColors?.cross,
-                                        strokeColorString = shareColors?.stroke,
-                                        marginTop = shareConfig?.margin?.top,
-                                        marginEnd = shareConfig?.margin?.right,
-                                        size = shareConfig?.size ?: 32,
-                                        imageUrl = shareConfig?.image
-                                    )
-
-                                    ShareButton(
-                                        config = shareButtonConfig,
-                                        onShare = {
+                                    StoryHeaderButton(
+                                        icon = StoryHeaderIcon.Share,
+                                        fillColor = shareColors?.fill,
+                                        iconColor = shareColors?.cross,
+                                        strokeColor = shareColors?.stroke,
+                                        imageUrl = shareConfig?.image,
+                                        onClick = {
                                             context.startActivity(
                                                 Intent.createChooser(
                                                     Intent().apply {
@@ -1387,7 +1356,6 @@ internal fun StoryScreenContent(
                                 }
                             }
 
-                            // NEW IMPLEMENTATION: Using common CrossButton component
                             val closeConfig = storyGroup.styling?.crossButton
                             val isCrossEnabled = closeConfig?.enabled ?: true
 
@@ -1395,19 +1363,13 @@ internal fun StoryScreenContent(
                                 // Support both "color" and "colors" fields
                                 val closeColors = closeConfig?.color ?: closeConfig?.colors
 
-                                val crossButtonConfig = createCrossButtonConfig(
-                                    fillColorString = closeColors?.fill,
-                                    crossColorString = closeColors?.cross,
-                                    strokeColorString = closeColors?.stroke,
-                                    marginTop = closeConfig?.margin?.top,
-                                    marginEnd = closeConfig?.margin?.right,
-                                    size = closeConfig?.size ?: 32,
-                                    imageUrl = closeConfig?.image
-                                )
-
-                                CrossButton(
-                                    config = crossButtonConfig,
-                                    onClose = {
+                                StoryHeaderButton(
+                                    icon = StoryHeaderIcon.Close,
+                                    fillColor = closeColors?.fill,
+                                    iconColor = closeColors?.cross,
+                                    strokeColor = closeColors?.stroke,
+                                    imageUrl = closeConfig?.image,
+                                    onClick = {
                                         scope.launch {
                                             sheetState.hide()
                                             onDismiss()

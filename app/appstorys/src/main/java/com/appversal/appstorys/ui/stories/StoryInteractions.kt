@@ -3464,6 +3464,27 @@ private fun InputInteraction(
         }
         val inputFontSize = titleSize * 0.9f
 
+        // The placeholder is drawn in the phone's own system font, so its width differs per
+        // device. Keep it on one line: shrink until it fits the field, down to about 60% of
+        // the input size, after which it ellipsizes.
+        fun placeholderStyle(size: Dp) = TextStyle(
+            fontSize = with(density) { size.toSp() },
+            textAlign = TextAlign.Start
+        )
+        val placeholderMaxWidthPx = with(density) { (innerW - fieldHPadding * 2).toPx() }
+        var placeholderSize = inputFontSize
+        while (
+            placeholderSize > inputFontSize * 0.6f &&
+            textMeasurer.measure(
+                text = AnnotatedString(placeholder),
+                style = placeholderStyle(placeholderSize),
+                softWrap = false,
+                maxLines = 1
+            ).size.width > placeholderMaxWidthPx
+        ) {
+            placeholderSize *= 0.97f
+        }
+
         // Analytic fallback so we already know roughly how tall the button will be
         // before it's ever measured (avoids a jump the first time it appears).
         val estimatedButtonHeight = sendVPadding * 2 + inputFontSize * 1.3f
@@ -3571,9 +3592,15 @@ private fun InputInteraction(
                                 .fillMaxWidth()
                                 .onFocusChangedOrNoop(onFocusChanged),
                             decorationBox = { inner ->
-                                Box(modifier = Modifier.fillMaxWidth()) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
                                     if (value.isEmpty()) {
-                                        BasicTextWrap(
+                                        // BasicText, not the Material Text: that one adds the
+                                        // theme's fixed line height and letter spacing, which
+                                        // the typed text doesn't have.
+                                        BasicText(
                                             text = placeholder,
                                             // Was a hardcoded grey, so a sticker styled
                                             // with e.g. inputTextColor #FFFFFF showed white
@@ -3582,12 +3609,15 @@ private fun InputInteraction(
                                             // own text colour is the authored value, shown
                                             // 40 opacity points below it (the typed text
                                             // keeps the full authored opacity).
-                                            color = inputTextColor.copy(
-                                                alpha = (inputTextColor.alpha - 0.4f)
-                                                    .coerceAtLeast(0f)
+                                            style = placeholderStyle(placeholderSize).copy(
+                                                color = inputTextColor.copy(
+                                                    alpha = (inputTextColor.alpha - 0.4f)
+                                                        .coerceAtLeast(0f)
+                                                )
                                             ),
-                                            fontSizeSp = with(density) { inputFontSize.toSp() },
-                                            align = TextAlign.Start
+                                            softWrap = false,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     inner()
