@@ -73,21 +73,31 @@ import coil.size.Dimension
 internal fun BottomSheetComponent(
     onClick: (String?) -> Unit = { _ -> },
     onDismissRequest: () -> Unit,
+    onShown: () -> Unit = {},
     bottomSheetDetails: BottomSheetDetails,
 ) {
     val elements = bottomSheetDetails.elements?.sortedBy { it.order } ?: emptyList()
     val imageElement = elements.firstOrNull { it.type == "image" }
 
-    var imageActive by remember(imageElement) { mutableStateOf(imageElement == null) }
+    // Whether the sheet still has something to show when its image fails to load.
+    val hasTextOrCta = elements.any {
+        it.type == "cta" || (it.type == "body" &&
+                (!it.titleText.isNullOrBlank() || !it.descriptionText.isNullOrBlank()))
+    }
+
+    var sheetReady by remember(imageElement) { mutableStateOf(imageElement == null) }
 
     // Parse corner radius - now it's a CornerRadius object
     val topLeftRadius = (bottomSheetDetails.cornerRadius?.topLeft ?: 16).dp
     val topRightRadius = (bottomSheetDetails.cornerRadius?.topRight ?: 16).dp
 
-    // Every media branch (image, GIF, Lottie) reports here; the sheet and its ✕ wait for it.
-    val onImageState = remember {
-        { loaded: Boolean -> imageActive = loaded }
+    // Every media branch (image, GIF, Lottie) reports here once it has loaded or failed; the
+    // sheet and its ✕ wait for it. A failed image still opens the sheet if there is text or a CTA.
+    val onImageResult: (Boolean) -> Unit = { loaded ->
+        if (loaded || hasTextOrCta) sheetReady = true
     }
+
+    LaunchedEffect(sheetReady) { if (sheetReady) onShown() }
 
     // Parse backdrop color and opacity from backend
     val backdropColor = try {
@@ -104,7 +114,7 @@ internal fun BottomSheetComponent(
     InPageBottomSheet(
         onDismissRequest = onDismissRequest,
         scrimColor = backdropColor.copy(alpha = backdropOpacity), // Apply backdrop with opacity
-        show = imageActive, // slides up once the media has loaded
+        show = sheetReady, // slides up once the media has loaded or failed
         content = {
             Box(
                 modifier = Modifier
@@ -138,7 +148,7 @@ internal fun BottomSheetComponent(
                                     )
                                 )
                         ) {
-                            ImageElement(imageElement, onClick = onClick, onState = onImageState)
+                            ImageElement(imageElement, onClick = onClick, onResult = onImageResult)
                         }
                     }
 
@@ -170,7 +180,7 @@ internal fun BottomSheetComponent(
                                     "image" -> {
                                         // Only render image here if it's not an overlay
                                         if (!hasOverlayButton) {
-                                            ImageElement(element, onClick, onImageState)
+                                            ImageElement(element, onClick, onImageResult)
                                         }
                                     }
 
@@ -230,7 +240,7 @@ internal fun BottomSheetComponent(
                         }
                     )
 
-                    if (crossEnabled && imageActive) {
+                    if (crossEnabled && sheetReady) {
                         // Get cross button config with support for new backend format
                         val crossColors = crossButton?.color ?: crossButton?.colors
                         val crossImageUrl = crossButton?.image
@@ -259,8 +269,15 @@ internal fun BottomSheetComponent(
 private fun ImageElement(
     element: BottomSheetElement,
     onClick: (String?) -> Unit = { _ -> },
-    onState: (loaded: Boolean) -> Unit = { _ -> }
+    onResult: (loaded: Boolean) -> Unit = { _ -> }
 ) {
+    val onPainterState: (AsyncImagePainter.State) -> Unit = {
+        when (it) {
+            is AsyncImagePainter.State.Success -> onResult(true)
+            is AsyncImagePainter.State.Error -> onResult(false)
+            else -> Unit
+        }
+    }
     val paddingLeft = element.paddingLeft?.dp ?: 0.dp
     val paddingRight = element.paddingRight?.dp ?: 0.dp
     val paddingTop = element.paddingTop?.dp ?: 0.dp
@@ -289,9 +306,10 @@ private fun ImageElement(
         },
         content = {
             if (isLottieUrl(element.url.orEmpty())) {
-                val composition by rememberLottieComposition(
+                val lottieResult = rememberLottieComposition(
                     spec = LottieCompositionSpec.Url(element.url.orEmpty())
                 )
+                val composition by lottieResult
                 val lottieAspectRatio = composition?.bounds?.let { bounds ->
                     if (bounds.height() > 0) {
                         bounds.width().toFloat() / bounds.height().toFloat()
@@ -299,8 +317,9 @@ private fun ImageElement(
                         null
                     }
                 }
-                LaunchedEffect(composition) {
-                    if (composition != null) onState(true)
+                LaunchedEffect(composition, lottieResult.isFailure) {
+                    if (composition != null) onResult(true)
+                    else if (lottieResult.isFailure) onResult(false)
                 }
                 LottieAnimation(
                     composition = composition,
@@ -341,7 +360,7 @@ private fun ImageElement(
                         .apply { size(coil.size.Size.ORIGINAL) }
                         .build(),
                     imageLoader = imageLoader,
-                    onState = { onState(it is AsyncImagePainter.State.Success) }
+                    onState = onPainterState
                 )
 
                 Image(
@@ -370,7 +389,7 @@ private fun ImageElement(
                             .size(coil.size.Size(Dimension.Pixels(widthPx), Dimension.Undefined))
                             .crossfade(true)
                             .build(),
-                        onState = { onState(it is AsyncImagePainter.State.Success) }
+                        onState = onPainterState
                     ),
                     contentDescription = "Image",
                     modifier = Modifier

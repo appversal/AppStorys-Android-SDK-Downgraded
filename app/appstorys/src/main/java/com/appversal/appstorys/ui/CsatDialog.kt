@@ -1,6 +1,13 @@
 package com.appversal.appstorys.ui
 
+import android.app.Activity
+import android.content.ContextWrapper
+import android.view.WindowManager
 import com.appversal.appstorys.utils.SdkErrorTracker
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
@@ -34,6 +41,7 @@ import com.appversal.appstorys.api.CsatTextStyle
 import com.appversal.appstorys.ui.common_components.CrossButton
 import com.appversal.appstorys.ui.common_components.createCrossButtonConfig
 import com.appversal.appstorys.utils.toColor
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -49,6 +57,10 @@ data class CsatFeedback(
     val additionalComments: String = ""
 )
 
+/** Tallest the card gets, as a share of the screen; longer forms scroll. Same as the survey. */
+private const val MAX_CARD_FRACTION = 0.85f
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CsatDialog(
     onDismiss: () -> Unit,
@@ -183,11 +195,40 @@ internal fun CsatDialog(
     var selectedOption by remember { mutableStateOf<String?>(null) }
     var additionalComments by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    var pendingSubmit by remember { mutableStateOf<Job?>(null) }
 
     // Extract appearance settings — defaults mirror the Flutter `_flattenStyling` map
     val borderRadius = csatDetails.styling?.appearance?.borderRadius ?: 4
     val containerPadding = csatDetails.styling?.appearance?.padding
     val containerMargin = csatDetails.styling?.appearance?.margin
+
+    val hostView = LocalView.current
+    val scrollState = rememberScrollState()
+    val formOpen = showFeedback && !showThanks
+
+    // The caller's imePadding() needs adjustResize. Set it only while the form is open and give
+    // the host its own mode back afterwards. Same as the survey.
+    DisposableEffect(hostView, formOpen) {
+        val window = if (!formOpen) null else
+            generateSequence(hostView.context) { (it as? ContextWrapper)?.baseContext }
+                .filterIsInstance<Activity>().firstOrNull()?.window
+        val oldSoftInput = window?.attributes?.softInputMode ?: 0
+        window?.setSoftInputMode(
+            (oldSoftInput and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        )
+        onDispose { window?.setSoftInputMode(oldSoftInput) }
+    }
+
+    // Submit is the last item, so scroll to the end when the keyboard opens.
+    val imeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(imeVisible, formOpen) {
+        if (imeVisible && formOpen) {
+            // Wait for imePadding to shrink the card before reading maxValue.
+            delay(300)
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -209,6 +250,10 @@ internal fun CsatDialog(
             Box(
                 modifier = Modifier
                     .animateContentSize()
+                    .heightIn(
+                        max = (LocalConfiguration.current.screenHeightDp * MAX_CARD_FRACTION).dp
+                    )
+                    .verticalScroll(scrollState)
                     .padding(
                         top = (containerPadding?.top ?: 10).dp,
                         bottom = (containerPadding?.bottom ?: 20).dp,
@@ -229,11 +274,16 @@ internal fun CsatDialog(
                         feedbackOptions = feedbackOptions,
                         selectedOption = selectedOption,
                         additionalComments = additionalComments,
-                        onStarSelected = { stars ->
+                        onStarSelected = onStarSelected@{ stars ->
+                            // The rating stays tappable while it fades out.
+                            if (showThanks) return@onStarSelected
                             selectedStars = stars
+                            // A repeat tap inside the 1 s wait replaces the pending submit,
+                            // so only one response goes out (with the last rating).
+                            pendingSubmit?.cancel()
                             when {
                                 stars >= 4 -> {
-                                    scope.launch {
+                                    pendingSubmit = scope.launch {
                                         delay(1000)
                                         onSubmitFeedback(CsatFeedback(rating = stars))
                                         showThanks = true
@@ -245,7 +295,10 @@ internal fun CsatDialog(
                         },
                         onOptionSelected = { selectedOption = it },
                         onCommentsChanged = { additionalComments = it },
-                        onSubmit = {
+                        onSubmit = onSubmit@{
+                            if (showThanks) return@onSubmit
+                            // Low rating, then 4-5, then Submit within 1 s: drop the timed send.
+                            pendingSubmit?.cancel()
                             onSubmitFeedback(
                                 CsatFeedback(
                                     rating = selectedStars,

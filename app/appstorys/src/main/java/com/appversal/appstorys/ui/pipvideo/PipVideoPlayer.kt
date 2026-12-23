@@ -50,8 +50,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -255,7 +254,10 @@ internal fun PipVideo(
                             isFullScreen = true
                         }
 
-                        isInitialized -> Card(
+                        // Not a Card: that would cut the control icons at the rounded corners.
+                        // The shadow (which also rounds) goes on the video, never on this box:
+                        // Compose 1.7 clips any layer with elevation, even with clip = false.
+                        isInitialized -> Box(
                             modifier = Modifier
                                 .offset {
                                     IntOffset(
@@ -294,56 +296,55 @@ internal fun PipVideo(
                                         Modifier
                                     }
                                 ),
-                            shape = RoundedCornerShape(12.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
                             content = {
-                                Box(modifier = Modifier.background(Color.Black)) {
-                                    PipPlayerView(
-                                        exoPlayer = pipPlayer,
-                                        pipStyling = pipStyling,
-                                        modifier = Modifier.fillMaxSize()
+                                PipPlayerView(
+                                    exoPlayer = pipPlayer,
+                                    pipStyling = pipStyling,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .shadow(6.dp, RoundedCornerShape(12.dp))
+                                        .background(Color.Black)
+                                )
+
+                                // Only show cross button if enabled (default to true if not specified)
+                                val isCrossButtonEnabled = pipStyling?.crossButton?.enabled ?: true
+                                if (isCrossButtonEnabled) {
+                                    CrossButton(
+                                        modifier = Modifier.align(Alignment.TopEnd),
+                                        config = crossButtonConfig,
+                                        onClose = { onClose(true) }
                                     )
+                                }
 
-                                    // Only show cross button if enabled (default to true if not specified)
-                                    val isCrossButtonEnabled = pipStyling?.crossButton?.enabled ?: true
-                                    if (isCrossButtonEnabled) {
-                                        CrossButton(
-                                            modifier = Modifier.align(Alignment.TopEnd),
-                                            config = crossButtonConfig,
-                                            onClose = { onClose(true) }
-                                        )
-                                    }
+                                // Only show mute/unmute button if enabled (default to true if not specified)
+                                val isSoundToggleEnabled = pipStyling?.soundToggle?.enabled ?: true
+                                if (isSoundToggleEnabled) {
+                                    SoundToggleButton(
+                                        modifier = Modifier.align(Alignment.TopStart),
+                                        muteConfig = muteButtonConfig,
+                                        unmuteConfig = unmuteButtonConfig,
+                                        isMuted = !isMuted,
+                                        onToggle = { isMuted = !isMuted }
+                                    )
+                                }
 
-                                    // Only show mute/unmute button if enabled (default to true if not specified)
-                                    val isSoundToggleEnabled = pipStyling?.soundToggle?.enabled ?: true
-                                    if (isSoundToggleEnabled) {
-                                        SoundToggleButton(
-                                            modifier = Modifier.align(Alignment.TopStart),
-                                            muteConfig = muteButtonConfig,
-                                            unmuteConfig = unmuteButtonConfig,
-                                            isMuted = !isMuted,
-                                            onToggle = { isMuted = !isMuted }
-                                        )
-                                    }
+                                // Only show expand button if enabled (default to true if not specified)
+                                val isExpandControlsEnabled = pipStyling?.expandControls?.enabled ?: true
+                                if (!fullScreenVideoUri.isNullOrEmpty() && isExpandControlsEnabled) {
 
-                                    // Only show expand button if enabled (default to true if not specified)
-                                    val isExpandControlsEnabled = pipStyling?.expandControls?.enabled ?: true
-                                    if (!fullScreenVideoUri.isNullOrEmpty() && isExpandControlsEnabled) {
-
-                                        ExpandButton(
-                                            modifier = Modifier.align(Alignment.BottomEnd),
-                                            maximiseConfig = maximiseButtonConfig
-                                                ?: ExpandButtonConfig(),
-                                            minimiseConfig = minimiseButtonConfig
-                                                ?: ExpandButtonConfig(),
-                                            isExpanded = false,
-                                            onToggle = {
-                                                onExpandClick()
-                                                isFullScreen = true
-                                                pipPlayer.pause()
-                                            }
-                                        )
-                                    }
+                                    ExpandButton(
+                                        modifier = Modifier.align(Alignment.BottomEnd),
+                                        maximiseConfig = maximiseButtonConfig
+                                            ?: ExpandButtonConfig(),
+                                        minimiseConfig = minimiseButtonConfig
+                                            ?: ExpandButtonConfig(),
+                                        isExpanded = false,
+                                        onToggle = {
+                                            onExpandClick()
+                                            isFullScreen = true
+                                            pipPlayer.pause()
+                                        }
+                                    )
                                 }
                             }
                         )

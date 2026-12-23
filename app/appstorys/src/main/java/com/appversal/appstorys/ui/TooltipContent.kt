@@ -421,6 +421,8 @@ private fun TextContent(tooltip: Tooltip, modifier: Modifier = Modifier) {
                 shape = cornerRadius
             )
             .clip(cornerRadius)
+            // A tap on the bubble must not reach the backdrop, which would close the tooltip
+            .noRippleClickable(onClick = {})
             .padding(
                 top = paddingTop,
                 bottom = paddingBottom,

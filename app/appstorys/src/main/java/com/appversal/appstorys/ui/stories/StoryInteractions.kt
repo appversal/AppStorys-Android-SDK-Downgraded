@@ -103,7 +103,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -121,6 +120,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.rememberAsyncImagePainter
 import com.appversal.appstorys.api.StoryInteraction
 import com.appversal.appstorys.utils.FontCache
+import com.appversal.appstorys.utils.personalizeText
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -363,12 +363,12 @@ private fun parseOptionPairs(config: JsonObject?): List<Pair<String, String>> =
             val obj = runCatching { elem.jsonObject }.getOrNull() ?: return@mapNotNull null
             val id = obj.str("id") ?: return@mapNotNull null
             val label = obj.str("label") ?: obj.str("text") ?: obj.str("name") ?: ""
-            id to label
+            id to personalizeText(label)
         }
     }.getOrNull()
         ?: runCatching {
             config?.get("options")?.jsonObject?.entries?.map { (k, v) ->
-                k to (runCatching { v.jsonPrimitive.contentOrNull }.getOrNull() ?: k)
+                k to personalizeText(runCatching { v.jsonPrimitive.contentOrNull }.getOrNull() ?: k)
             }
         }.getOrNull()
         ?: emptyList()
@@ -572,7 +572,7 @@ private fun PollInteraction(
     scope: StoryCanvaScope,
     onTrack: (event: String, metadata: Map<String, Any>) -> Unit
 ) {
-    val question = config.str("question") ?: ""
+    val question = personalizeText(config.str("question") ?: "")
     val optionPairs = parseOptionPairs(config)
     // Backend permission flag ONLY — "may the real numbers be revealed?". It no
     // longer reveals anything by itself; a vote is always required too.
@@ -1207,12 +1207,12 @@ private fun QuizInteraction(
     scope: StoryCanvaScope,
     onTrack: (event: String, metadata: Map<String, Any>) -> Unit
 ) {
-    val question = config.str("question") ?: ""
+    val question = personalizeText(config.str("question") ?: "")
     val correctId =
         config.str("correctAnswerId") ?: config.str("isCorrect") ?: config.str("correctOption")
     val optionPairs = parseOptionPairs(config)
     val showExplanation = config.bool("showExplanation") ?: false
-    val explanation = config.str("explanation") ?: ""
+    val explanation = personalizeText(config.str("explanation") ?: "")
 
     val transparent = styling.bool("transparent") ?: styling.bool("transparentBackground") ?: false
     val opacity = ((styling.float("opacity") ?: 100f) / 100f).coerceIn(0f, 1f)
@@ -1389,7 +1389,6 @@ private fun QuizInteraction(
                         isSelected && !isCorrect -> incorrectColor
                         else -> Color.Transparent
                     }
-                    val hasOpaqueFill = fillColor != Color.Transparent
                     val fillFraction = if (selected != null) 1f else 0f
                     val animatedFillFraction by animateFloatAsState(
                         targetValue = fillFraction,
@@ -1420,12 +1419,7 @@ private fun QuizInteraction(
                                 )
                             }
                     ) {
-                        // BoxWithConstraints so the clipped white overlay below can be laid
-                        // out at the cell's FULL width and then clipped — otherwise it would
-                        // reflow to the narrower clip width and the two text layers would
-                        // disagree about where each character sits.
-                        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                            val cellWidth = maxWidth
+                        Box(modifier = Modifier.fillMaxSize()) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxHeight()
@@ -1434,15 +1428,7 @@ private fun QuizInteraction(
                                     .background(fillColor)
                             )
 
-                            // The label used to be one flat colour for the whole row (white
-                            // once selected, dark otherwise). But the fill only extends
-                            // `fillFraction` of the width, so on any partial fill the tail of
-                            // the row sits on the plain light background and white-on-white
-                            // vanished. Instead the row is painted TWICE, stacked: once in the
-                            // base colour, once in white clipped to exactly the fill's width —
-                            // so whatever is actually behind each character gets the right
-                            // contrast, pixel for pixel, in sync (same tween/duration/curve).
-                            // Base layer — visible across the whole cell.
+                            // Drawn over the fill, in the configured option text colour.
                             Row(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -1461,39 +1447,6 @@ private fun QuizInteraction(
                                     align = optionFontStyle.textAlign ?: TextAlign.Start,
                                     modifier = Modifier.weight(1f)
                                 )
-                            }
-
-                            // Overlay — identical row in white, laid out at the FULL cell
-                            // width (so glyph positions match exactly) but clipped to the
-                            // fill's width, so it's revealed only over the coloured fill.
-                            if (hasOpaqueFill) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(animatedFillFraction.coerceIn(0f, 1f))
-                                        .clipToBounds()
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxHeight()
-                                            .width(cellWidth)
-                                            .padding(horizontal = optHPad),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        BasicTextWrap(
-                                            text = label,
-                                            color = Color.White,
-                                            fontSizeSp = with(density) { labelFont.toSp() },
-                                            fontFamily = optionFontFamily,
-                                            fontWeight = optionFontStyle.fontWeight,
-                                            fontStyle = optionFontStyle.fontStyle,
-                                            textDecoration = optionFontStyle.textDecoration,
-                                            align = optionFontStyle.textAlign ?: TextAlign.Start,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
                             }
                         }
                     }
@@ -1531,9 +1484,9 @@ private fun QuizInteraction(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(optionShape)
+                        .clip(RoundedCornerShape(24.dp))
                         .background(accent.copy(alpha = 0.10f))
-                        .border(1.5.dp, accent.copy(alpha = 0.28f), optionShape)
+                        .border(1.5.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(24.dp))
                         .padding(horizontal = optHPad, vertical = labelFont * 0.65f),
                     verticalAlignment = Alignment.Top
                 ) {
@@ -1599,7 +1552,7 @@ private fun MediaQuizInteraction(
     scope: StoryCanvaScope,
     onTrack: (event: String, metadata: Map<String, Any>) -> Unit
 ) {
-    val question = config.str("question") ?: ""
+    val question = personalizeText(config.str("question") ?: "")
     val correctId = config.str("correctAnswerId") ?: config.str("correctOption")
     // The studio sends the per-row count as `layout` (a bare number, e.g. 3).
     // "columns" is not a key it emits, so this always fell back to 2 and a
@@ -1613,7 +1566,7 @@ private fun MediaQuizInteraction(
         val obj = runCatching { it.jsonObject }.getOrNull() ?: return@mapNotNull null
         MediaQuizOptionData(
             id = obj.str("id") ?: return@mapNotNull null,
-            label = obj.str("label") ?: "",
+            label = personalizeText(obj.str("label") ?: ""),
             image = obj.str("imageUrl"),
             correct = obj.bool("isCorrect") ?: false
         )
@@ -2022,7 +1975,7 @@ private fun RatingInteraction(
     // Same hook the Input sticker uses to pause the story while it is being used.
     onInputFocusChanged: (focused: Boolean) -> Unit
 ) {
-    val title = config.str("title") ?: ""
+    val title = personalizeText(config.str("title") ?: "")
     val emoji = config.str("emoji") ?: "⭐"
     val maxRating = config.int("maxRating") ?: 5
     val initialRating = config.int("currentRating") ?: 0
@@ -2702,7 +2655,7 @@ private fun CountdownInteraction(
     styling: JsonObject?,
     scope: StoryCanvaScope
 ) {
-    val title = config.str("title") ?: ""
+    val title = personalizeText(config.str("title") ?: "")
     val endDate = config.str("endDate") ?: ""
     val endTime = config.str("endTime") ?: "23:59"
 
@@ -3128,10 +3081,12 @@ private fun PromoInteraction(
     scope: StoryCanvaScope,
     onTrack: (event: String, metadata: Map<String, Any>) -> Unit
 ) {
-    val code = config.str("couponCode")
-        ?.takeIf { it.isNotBlank() }
-        ?: config.str("title")?.takeIf { it.isNotBlank() }
-        ?: "COUPON"
+    // Filled in here, not where it is drawn: the copied code must match the shown one.
+    val code = personalizeText(
+        config.str("couponCode")?.takeIf { it.isNotBlank() }
+            ?: config.str("title")?.takeIf { it.isNotBlank() }
+            ?: "COUPON"
+    )
     // Support both new (showCopyButton) and old (copyButton) keys
     val showCopy = config.bool("showCopyButton") ?: config.bool("copyButton") ?: true
 
@@ -3387,8 +3342,8 @@ private fun InputInteraction(
     onTrack: (event: String, metadata: Map<String, Any>) -> Unit,
     onFocusChanged: (Boolean) -> Unit
 ) {
-    val title = config.str("title") ?: ""
-    val placeholder = config.str("placeholder") ?: "Type your answer…"
+    val title = personalizeText(config.str("title") ?: "")
+    val placeholder = personalizeText(config.str("placeholder") ?: "Type your answer…")
     val maxLength = config.int("maxLength") ?: 200
 
     // transparent: check both keys
@@ -3509,6 +3464,27 @@ private fun InputInteraction(
         }
         val inputFontSize = titleSize * 0.9f
 
+        // The placeholder is drawn in the phone's own system font, so its width differs per
+        // device. Keep it on one line: shrink until it fits the field, down to about 60% of
+        // the input size, after which it ellipsizes.
+        fun placeholderStyle(size: Dp) = TextStyle(
+            fontSize = with(density) { size.toSp() },
+            textAlign = TextAlign.Start
+        )
+        val placeholderMaxWidthPx = with(density) { (innerW - fieldHPadding * 2).toPx() }
+        var placeholderSize = inputFontSize
+        while (
+            placeholderSize > inputFontSize * 0.6f &&
+            textMeasurer.measure(
+                text = AnnotatedString(placeholder),
+                style = placeholderStyle(placeholderSize),
+                softWrap = false,
+                maxLines = 1
+            ).size.width > placeholderMaxWidthPx
+        ) {
+            placeholderSize *= 0.97f
+        }
+
         // Analytic fallback so we already know roughly how tall the button will be
         // before it's ever measured (avoids a jump the first time it appears).
         val estimatedButtonHeight = sendVPadding * 2 + inputFontSize * 1.3f
@@ -3616,9 +3592,15 @@ private fun InputInteraction(
                                 .fillMaxWidth()
                                 .onFocusChangedOrNoop(onFocusChanged),
                             decorationBox = { inner ->
-                                Box(modifier = Modifier.fillMaxWidth()) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
                                     if (value.isEmpty()) {
-                                        BasicTextWrap(
+                                        // BasicText, not the Material Text: that one adds the
+                                        // theme's fixed line height and letter spacing, which
+                                        // the typed text doesn't have.
+                                        BasicText(
                                             text = placeholder,
                                             // Was a hardcoded grey, so a sticker styled
                                             // with e.g. inputTextColor #FFFFFF showed white
@@ -3627,12 +3609,15 @@ private fun InputInteraction(
                                             // own text colour is the authored value, shown
                                             // 40 opacity points below it (the typed text
                                             // keeps the full authored opacity).
-                                            color = inputTextColor.copy(
-                                                alpha = (inputTextColor.alpha - 0.4f)
-                                                    .coerceAtLeast(0f)
+                                            style = placeholderStyle(placeholderSize).copy(
+                                                color = inputTextColor.copy(
+                                                    alpha = (inputTextColor.alpha - 0.4f)
+                                                        .coerceAtLeast(0f)
+                                                )
                                             ),
-                                            fontSizeSp = with(density) { inputFontSize.toSp() },
-                                            align = TextAlign.Start
+                                            softWrap = false,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     inner()

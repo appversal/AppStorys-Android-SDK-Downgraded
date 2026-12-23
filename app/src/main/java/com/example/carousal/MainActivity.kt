@@ -381,6 +381,7 @@ fun HomeScreen(
                 campaignManager.Widget(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
                         .appstorys("tooltip_home_prem_test"),
                     placeholder = context.getDrawable(R.drawable.ic_launcher_foreground),
                     position = "widget_one",

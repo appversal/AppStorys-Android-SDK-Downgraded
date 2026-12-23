@@ -22,8 +22,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -272,8 +276,15 @@ object AppStorys {
 
     private var widgetPositionList = listOf<String>()
 
-    // position -> last laid-out slot frame; written by Widget's capture-mode probe (main thread only)
+    // position -> last laid-out slot frame; written by the capture-mode probe in Widget and Stories
+    // (main thread only)
     private val widgetSlotFrames = mutableMapOf<String, WidgetSlotFrame>()
+
+    // Bumped when the frames are cleared, so slots already on screen measure themselves again.
+    private var slotFramesVersion by mutableStateOf(0)
+
+    // Stories() takes no position; its slot is always reported to the dashboard under this key.
+    private const val STORIES_SLOT = "stories"
 
     private val viewedTooltips = MutableStateFlow<Set<String>>(emptySet())
 
@@ -564,6 +575,7 @@ object AppStorys {
                     withContext(Dispatchers.Main) {   // ← add this
                         OverlayContainer.clearAll()
                         widgetSlotFrames.clear()
+                        slotFramesVersion++
                     }
                     disabledCampaigns.emit(emptyList())
                     // A closed wheel comes back on the next screen entry, like every
@@ -1298,6 +1310,7 @@ object AppStorys {
         Log.i("AnalyzeViewRoot", "analyzeViewRoot() finished with success result: $it")
     }
 
+    @kotlin.OptIn(ExperimentalLayoutApi::class)
     @Composable
     fun CSAT(
         bottomPadding: Dp = 0.dp
@@ -1337,17 +1350,21 @@ object AppStorys {
                     }
 
                     LaunchedEffect(Unit) {
+                        delay(delaySeconds * 1000L)
+                        isVisibleState = true
+                        // After the delay, so a user who leaves before the CSAT appears is not counted
                         campaign?.id?.let {
                             trackEvents(it, "viewed")
                         }
-                        delay(delaySeconds * 1000L)
-                        isVisibleState = true
                     }
 
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(bottom = bottomPadding),
+                            .padding(bottom = bottomPadding)
+                            // The keyboard covers bottomPadding: use the larger one, not the sum.
+                            .consumeWindowInsets(PaddingValues(bottom = bottomPadding))
+                            .imePadding(),
                         contentAlignment = Alignment.BottomCenter
                     ) {
                         AnimatedVisibility(
@@ -1754,6 +1771,11 @@ object AppStorys {
             val campaignsData = campaigns.collectAsStateWithLifecycle()
             val campaign = campaignsData.value.firstOrNull { it.campaignType == "STR" }
             val storiesDetails = campaign?.details as? StoriesDetails
+
+            val isScreenCaptureEnabled by _isScreenCaptureEnabled.collectAsStateWithLifecycle()
+            if (isScreenCaptureEnabled) {
+                WidgetSlotProbe(STORIES_SLOT)
+            }
 
             val trackedEventsData = trackedEventNames.collectAsStateWithLifecycle()
 
@@ -2176,20 +2198,29 @@ object AppStorys {
         val context = LocalContext.current
         val view = LocalView.current
         val screenSize = remember(context) { ViewTreeAnalyzer.getScreenSize(context) }
-        Spacer(
-            modifier = Modifier
-                .fillMaxWidth()
-                .onGloballyPositioned { coordinates ->
-                    widgetSlotFrames[position] = WidgetSlotFrame(
-                        y = coordinates.positionInWindow().y.roundToInt(),
-                        screenWidth = screenSize.first,
-                        screenHeight = screenSize.second,
-                        nav_bar_height = ViewTreeAnalyzer.getNavBarHeight(view)
-                    )
+        key(position, slotFramesVersion) {
+            // Every screen's Stories shares one key, so a screen that is leaving must not remove
+            // the frame the next screen has already written.
+            val ownFrame = remember { arrayOfNulls<WidgetSlotFrame>(1) }
+            Spacer(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coordinates ->
+                        val frame = WidgetSlotFrame(
+                            y = coordinates.positionInWindow().y.roundToInt(),
+                            screenWidth = screenSize.first,
+                            screenHeight = screenSize.second,
+                            nav_bar_height = ViewTreeAnalyzer.getNavBarHeight(view)
+                        )
+                        ownFrame[0] = frame
+                        widgetSlotFrames[position] = frame
+                    }
+            )
+            DisposableEffect(Unit) {
+                onDispose {
+                    if (widgetSlotFrames[position] === ownFrame[0]) widgetSlotFrames.remove(position)
                 }
-        )
-        DisposableEffect(position) {
-            onDispose { widgetSlotFrames.remove(position) }
+            }
         }
     }
 
@@ -2301,7 +2332,8 @@ object AppStorys {
                         }?.let {
 
                             CarousalImage(
-                                modifier = modifier.clickable(
+                                // Not the app's modifier: the carousel above already applied it
+                                modifier = Modifier.clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
                                 ) {
@@ -2547,12 +2579,6 @@ object AppStorys {
 
             if (bottomSheetDetails != null && showBottomSheet && shouldShowBottomSheet) {
 
-                LaunchedEffect(Unit) {
-                    campaign?.id?.let {
-                        trackEvents(it, "viewed")
-                    }
-                }
-
                 val hideBottomSheet: () -> Unit = {
                     _showBottomSheet.update { false }
                     campaign?.triggerEvent?.let { trigger ->
@@ -2573,6 +2599,10 @@ object AppStorys {
                     onDismissRequest = {
                         trackDismissed(campaign?.id)
                         hideBottomSheet()
+                    },
+                    // Only once the sheet opens, not while its image is still loading
+                    onShown = {
+                        campaign?.id?.let { trackEvents(it, "viewed") }
                     },
                     bottomSheetDetails = bottomSheetDetails,
                     onClick = { ctaLink ->
@@ -2690,13 +2720,14 @@ object AppStorys {
                     onPrimaryCta = { link ->
                         // primary CTA receives resolved URL string
                         campaign?.id?.let { campaignId ->
-                            trackEvents(campaignId, "clicked")
+                            // No redirect = no click event, same as widgets and stories.
+                            if (!link.isNullOrBlank()) trackEvents(campaignId, "clicked")
                             handleNavigation(link = link, campaignId = campaignId, onClose = hideModal)
                         }
                     },
                     onSecondaryCta = { link ->
                         campaign?.id?.let { campaignId ->
-                            trackEvents(campaignId, "clicked")
+                            if (!link.isNullOrBlank()) trackEvents(campaignId, "clicked")
                             handleNavigation(link = link, campaignId = campaignId, onClose = hideModal)
                             _showModal.update { false }
                         }
@@ -3128,10 +3159,14 @@ object AppStorys {
                     shouldAnalyze = false
                     isCapturing = false
 
-                    if (widgetPositionList.isNotEmpty() && widgetPositionList[0].isNotEmpty()) {
-                        Log.i(TAG, "widgetPositionList is valid")
+                    // Stories reports itself whenever it is on screen; the app never lists it.
+                    val slotPositions = (widgetPositionList +
+                            listOf(STORIES_SLOT).filter { it in widgetSlotFrames })
+                        .filter { it.isNotEmpty() }
+                        .distinct()
+                    if (slotPositions.isNotEmpty()) {
                         // Snapshot on the main thread; positions never laid out are left out.
-                        val identifierData = widgetPositionList
+                        val identifierData = slotPositions
                             .mapNotNull { p -> widgetSlotFrames[p]?.let { p to it } }
                             .toMap()
                         coroutineScope.launch {
@@ -3139,7 +3174,7 @@ object AppStorys {
                             repository.sendWidgetPositions(
                                 accessToken = accessToken,
                                 screenName = currentScreen,
-                                positionList = widgetPositionList,
+                                positionList = slotPositions,
                                 identifierData = identifierData
                             )
                         }
