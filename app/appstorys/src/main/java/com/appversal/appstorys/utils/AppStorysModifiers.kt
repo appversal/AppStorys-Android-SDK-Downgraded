@@ -24,11 +24,11 @@ fun Modifier.appstorys(tag: String): Modifier = composed {   // ← was `= this`
         .onGloballyPositioned {
             val bounds = it.boundsInRoot()
             val window = it.boundsInWindow()
-            Log.e(
-                "TooltipDebug",
-                "[Compose] [$tag] w=${it.size.width} h=${it.size.height} " +
-                        "boundsInRoot=$bounds boundsInWindow=$window"
-            )
+//            Log.e(
+//                "TooltipDebug",
+//                "[Compose] [$tag] w=${it.size.width} h=${it.size.height} " +
+//                        "boundsInRoot=$bounds boundsInWindow=$window"
+//            )
             if (it.size.width <= 0 || it.size.height <= 0) {
                 Log.e(
                     "TooltipDebug",

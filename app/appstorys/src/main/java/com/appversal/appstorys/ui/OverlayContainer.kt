@@ -75,10 +75,10 @@ object OverlayContainer {
             constraints.remove(id)
             return
         }
-        Log.e(
-            "TooltipDebug",
-            "[Compose] [OverlayContainer] Storing constraint for '$id': boundsInRoot=$bounds w=${coordinates.size.width} h=${coordinates.size.height}"
-        )
+//        Log.e(
+//            "TooltipDebug",
+//            "[Compose] [OverlayContainer] Storing constraint for '$id': boundsInRoot=$bounds w=${coordinates.size.width} h=${coordinates.size.height}"
+//        )
 
         constraints[id] = coordinates.toAppStorysCoordinates()
     }
@@ -98,10 +98,10 @@ object OverlayContainer {
         if (existingBounds == newBounds) {
             return
         }
-        Log.e(
-            "TooltipDebug",
-            "[OverlayContainer] Storing constraint for '$id': bounds=$newBounds w=${view.width} h=${view.height}"
-        )
+//        Log.e(
+//            "TooltipDebug",
+//            "[OverlayContainer] Storing constraint for '$id': bounds=$newBounds w=${view.width} h=${view.height}"
+//        )
         constraints[id] = coords
     }
 //    fun addViewConstraint(id: String, view: View) {
@@ -473,10 +473,10 @@ object OverlayContainer {
                     ?.top ?: 0
                 val rx = locOnScreen[0].toFloat()
                 val ry = (locOnScreen[1] - statusBarHeight).toFloat()
-                Log.e(
-                    "TooltipDebug",
-                    "[boundsInRoot] rx=$rx ry=$ry statusBarHeight=$statusBarHeight"
-                )
+//                Log.e(
+//                    "TooltipDebug",
+//                    "[boundsInRoot] rx=$rx ry=$ry statusBarHeight=$statusBarHeight"
+//                )
                 androidx.compose.ui.geometry.Rect(rx, ry, rx + width, ry + height)
             },
 //            boundsInRoot = {

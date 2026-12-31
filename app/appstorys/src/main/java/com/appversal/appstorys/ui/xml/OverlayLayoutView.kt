@@ -175,13 +175,13 @@ class OverlayLayoutView @JvmOverloads constructor(
             val rect = android.graphics.Rect()
             val globallyVisible = view.getGlobalVisibleRect(rect)
 
-            Log.e(
-                "TooltipDebug",
-                "[$target] w=${view.width} h=${view.height} " +
-                        "screenX=${loc[0]} screenY=${loc[1]} " +
-                        "isShown=${view.isShown} visibility=${view.visibility} " +
-                        "globallyVisible=$globallyVisible visibleRect=$rect"
-            )
+//            Log.e(
+//                "TooltipDebug",
+//                "[$target] w=${view.width} h=${view.height} " +
+//                        "screenX=${loc[0]} screenY=${loc[1]} " +
+//                        "isShown=${view.isShown} visibility=${view.visibility} " +
+//                        "globallyVisible=$globallyVisible visibleRect=$rect"
+//            )
 
             if (view.width <= 0 || view.height <= 0) {
                 Log.e(
@@ -202,7 +202,7 @@ class OverlayLayoutView @JvmOverloads constructor(
                 return
             }
 
-            Log.e("TooltipDebug", "[$target] Registering constraint ✓")
+//            Log.e("TooltipDebug", "[$target] Registering constraint ✓")
             OverlayContainer.addViewConstraint(target, view)
         }
 

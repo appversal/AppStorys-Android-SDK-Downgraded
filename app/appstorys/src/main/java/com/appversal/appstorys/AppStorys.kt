@@ -572,6 +572,7 @@ object AppStorys {
             ensureActive()
             try {
                 if (currentScreen != screenName) {
+                    currentScreen = screenName
                     withContext(Dispatchers.Main) {   // ← add this
                         OverlayContainer.clearAll()
                         widgetSlotFrames.clear()
@@ -585,7 +586,6 @@ object AppStorys {
                     impressions.emit(emptyList())
                     campaigns.emit(emptyList())
                     _trackedEventNames.emit(emptySet())
-                    currentScreen = screenName
                     backPressCampaignConsumed = false
                     _showBottomSheet.update { true }
                     _showSurvey.update { true }
