@@ -262,7 +262,7 @@ object AppStorys {
 
     private val _showSurvey = MutableStateFlow(true)
 
-    private var backPressCampaignConsumed = false
+    private val backPressConsumed = MutableStateFlow(false)
 
     internal var sdkState = AppStorysSdkState.Uninitialized
         private set
@@ -360,7 +360,7 @@ object AppStorys {
     }
 
     private fun isBackPressCampaignReady(): Boolean {
-        if (backPressCampaignConsumed) return false
+        if (backPressConsumed.value) return false
         val disabled = disabledCampaigns.value
         val currentEvents = _trackedEventNames.value
 
@@ -473,7 +473,7 @@ object AppStorys {
                     _showSurvey.update { true }
                     // Closed/tapped banners, widgets and floaters come back on return, like Flutter's resume
                     disabledCampaigns.update { emptyList() }
-                    backPressCampaignConsumed = false
+                    backPressConsumed.value = false
                     _trackedEventNames.update { emptySet() }
                     campaignsJob?.cancel()
                     campaignsJob = null
@@ -586,7 +586,7 @@ object AppStorys {
                     impressions.emit(emptyList())
                     campaigns.emit(emptyList())
                     _trackedEventNames.emit(emptySet())
-                    backPressCampaignConsumed = false
+                    backPressConsumed.value = false
                     _showBottomSheet.update { true }
                     _showSurvey.update { true }
                     _showCsat.update { false }
@@ -1055,7 +1055,7 @@ object AppStorys {
 
     fun handleBackPress(onNavigate: () -> Unit) {
         if (isBackPressCampaignReady()) {
-            backPressCampaignConsumed = true
+            backPressConsumed.value = true
             coroutineScope.launch {
                 _trackedEventNames.update { it + TrackedEventData(TriggerEventMatcher.BACK_PRESS_SENTINEL) }
             }
@@ -1255,18 +1255,24 @@ object AppStorys {
                 return
             }
 
-            BackHandler(enabled = true) {
-                if (isBackPressCampaignReady()) {
-                    backPressCampaignConsumed = true
-                    // Inject sentinel — unlocks back_press campaigns in TriggerEventMatcher.
-                    // Conditions are evaluated against metadata already stored from
-                    // the client's prior trackEvents() calls. Nothing else needed.
-                    _trackedEventNames.update { it + TrackedEventData(TriggerEventMatcher.BACK_PRESS_SENTINEL) }
-                } else {
-                    (activity as? androidx.activity.ComponentActivity)
-                        ?.onBackPressedDispatcher
-                        ?.onBackPressed()
-                }
+            // Enabled only while a back-press campaign is ready. An always-on handler that
+            // forwarded Back to onBackPressedDispatcher received it again itself (it was still
+            // the top enabled callback) and recursed into a StackOverflowError. Disabled, Back
+            // goes straight to the app's own handlers or finishes the Activity.
+            val campaignList by campaigns.collectAsStateWithLifecycle()
+            val disabled by disabledCampaigns.collectAsStateWithLifecycle()
+            val tracked by _trackedEventNames.collectAsStateWithLifecycle()
+            val consumed by backPressConsumed.collectAsStateWithLifecycle()
+            val backPressReady = remember(campaignList, disabled, tracked, consumed) {
+                isBackPressCampaignReady()
+            }
+
+            BackHandler(enabled = backPressReady) {
+                backPressConsumed.value = true
+                // Inject sentinel — unlocks back_press campaigns in TriggerEventMatcher.
+                // Conditions are evaluated against metadata already stored from
+                // the client's prior trackEvents() calls. Nothing else needed.
+                _trackedEventNames.update { it + TrackedEventData(TriggerEventMatcher.BACK_PRESS_SENTINEL) }
             }
 
             OverlayContainer.Content(

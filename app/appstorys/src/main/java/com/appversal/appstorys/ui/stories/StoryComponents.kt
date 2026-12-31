@@ -53,7 +53,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -65,6 +65,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,6 +81,7 @@ import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -962,7 +964,7 @@ internal fun StoryScreenContent(
                     // fit and fill are both resolved against the full screen now (not the
                     // canva-letterboxed box); RESIZE_MODE_FIT/ZOOM below does the fit/crop math.
                     val playerViewFactory: (Context) -> PlayerView = { ctx ->
-                        (LayoutInflater.from(ctx).inflate(R.layout.appstorys_player_view, null) as PlayerView).apply {
+                        (LayoutInflater.from(ctx).inflate(R.layout.appstorys_story_player_view, null) as PlayerView).apply {
                             this.player = player
                             layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
                             useController = false
@@ -1385,6 +1387,35 @@ internal fun StoryScreenContent(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+private val acceptAnySheetValue: (SheetValue) -> Boolean = { true }
+
+/**
+ * Exactly what material3's `rememberModalBottomSheetState(skipPartiallyExpanded = true)` does
+ * (1.2.1's `rememberSheetState`, line for line), built only from calls that exist with the same
+ * signature in material3 1.2.x and 1.3+.
+ *
+ * material3 1.3 moved `rememberModalBottomSheetState` from `ModalBottomSheet_androidKt` to
+ * `ModalBottomSheetKt` and kept no copy at the old address, so the SDK's compiled call threw
+ * NoSuchMethodError, and opening a story crashed, in apps on Compose BOM 2024.09 or newer.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun rememberStorySheetState(): SheetState {
+    val density = LocalDensity.current
+    return rememberSaveable(
+        true, acceptAnySheetValue,
+        saver = Saver(
+            save = { it.currentValue },
+            restore = { savedValue ->
+                SheetState(true, density, savedValue, acceptAnySheetValue, false)
+            }
+        )
+    ) {
+        SheetState(true, density, SheetValue.Hidden, acceptAnySheetValue, false)
+    }
+}
+
 @UnstableApi
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1400,7 +1431,7 @@ internal fun StoryScreenWrapper(
     // Track current story group internally for smooth transitions
     var currentStoryGroup by remember { mutableStateOf(initialStoryGroup) }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberStorySheetState()
     val scope = rememberCoroutineScope()
 
     // Update internal state when external changes (e.g., from StoriesApp)

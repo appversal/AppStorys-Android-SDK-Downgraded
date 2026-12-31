@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The story background video's PlayerView: appstorys_player_view with a TextureView instead of
+     the default SurfaceView. A SurfaceView in the story sheet blanked the whole screen to black for
+     ~300 ms every time a story closed; a TextureView draws in the sheet's own window and does not.
+     The background video is only sized and clipped to a rectangle, which both draw identically. -->
+<androidx.media3.ui.PlayerView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    app:player_layout_id="@layout/appstorys_player_content"
+    app:use_controller="false"
+    app:surface_type="texture_view" />
